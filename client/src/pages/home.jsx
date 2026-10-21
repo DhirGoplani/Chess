@@ -8,7 +8,7 @@ import ProfileModal from "../components/ProfileModal";
 import { connectSocket } from "../socket/socket";
 
 import Logo from "../components/Logo";
-import { IconUsers, IconHistory, IconUser, IconLogOut, IconCpu, IconZap } from "../components/Icons";
+import { IconUsers, IconHistory, IconUser, IconLogOut, IconCpu, IconZap, IconSettings } from "../components/Icons";
 import { showToast } from "../utils/toast";
 
 const SQUARES = Array.from({ length: 64 }, (_, i) => i);
@@ -121,6 +121,14 @@ export default function Home() {
           >
             <IconHistory size={15} /> History
           </button>
+          <button
+          style={s.navBtn}
+          onClick={() => setSettingsOpen(true)}
+          className="hover:border-[#c4a35a] hover:text-[#f0e6d3] transition-all shrink-0 whitespace-nowrap flex items-center gap-1.5"
+          aria-label="Settings"
+          >
+          <IconSettings size={15} /> Settings
+          </button>
           <div
             style={s.navUserPill}
             onClick={() => navigate("/profile")}
@@ -179,7 +187,13 @@ export default function Home() {
               <span className="flex items-center gap-2"><IconHistory size={16} /> Match History</span>
               <span className="text-xs text-[#8a7055]">→</span>
             </button>
-
+            <button
+  onClick={() => { setMenuOpen(false); setSettingsOpen(true); }}
+  className="w-full py-3 px-4 rounded-lg bg-[rgba(0,0,0,0.25)] border border-[rgba(196,163,90,0.15)] text-[#c4a882] text-sm font-medium flex items-center justify-between"
+>
+  <span className="flex items-center gap-2"><IconSettings size={16} /> Settings</span>
+  <span className="text-xs text-[#8a7055]">→</span>
+</button>
             <button
               onClick={() => { localStorage.clear(); navigate("/"); showToast("Signed out", "info"); }}
               className="w-full py-2.5 px-4 rounded-lg bg-[rgba(180,60,60,0.12)] border border-[rgba(180,60,60,0.25)] text-[#e53935] text-xs font-semibold flex items-center justify-center gap-2 mt-2"
@@ -358,7 +372,7 @@ export default function Home() {
 
       <style>{`
         @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap');
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        *, *::before, *::after { box-sizing: border-box; }
         @keyframes fadeUp { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:translateY(0); } }
         @keyframes slideDown { from { opacity:0; transform:translateY(-10px); } to { opacity:1; transform:translateY(0); } }
 
