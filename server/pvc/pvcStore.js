@@ -1,14 +1,15 @@
 import { EngineProcess } from "./bridge.js";
 
-// gameId → { engine, playerColour, engineColour, engineFirstMove?, status, moves[] }
+// gameId -> { userId, engine, playerColour, engineColour, difficulty, engineFirstMove?, status, moves[], busy }
 const games = new Map();
 
 export const pvcStore = {
-  async createGame(gameId, playerColour, difficulty = "hard"){
+  async createGame(gameId, userId, playerColour, difficulty = "hard") {
     const engineColour = playerColour === "white" ? "black" : "white";
     const engine = new EngineProcess(gameId, engineColour, difficulty);
 
     const game = {
+      userId,
       engine,
       playerColour,
       engineColour,
@@ -16,15 +17,24 @@ export const pvcStore = {
       engineFirstMove: null,
       status: "active",
       moves: [],
+      busy: false,
       createdAt: Date.now(),
     };
 
     games.set(gameId, game);
 
-    // If engine plays white it prints its first move immediately after start()
-    // Capture it so the controller can return it in the create response
     if (engineColour === "white") {
       await new Promise((resolve) => {
+        let settled = false;
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve();
+        };
+
+        const timer = setTimeout(finish, 5000);
+
         engine.once("message", (line) => {
           const parsed = engine._parseLine(line);
           if (parsed.type === "bestmove") {
@@ -35,12 +45,10 @@ export const pvcStore = {
             };
             game.moves.push({ ...game.engineFirstMove, by: "engine" });
           }
-          resolve();
+          finish();
         });
 
-        engine.start().then(() => {
-          setTimeout(resolve, 200); // fallback if message fires before listener
-        });
+        engine.start().catch(() => finish());
       });
     } else {
       await engine.start();
@@ -50,7 +58,7 @@ export const pvcStore = {
   },
 
   get(gameId) {
-    return games.get(gameId);
+    return games.get(gameId) ?? null;
   },
 
   setStatus(gameId, status) {

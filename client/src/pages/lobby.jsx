@@ -1,173 +1,245 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
+import Navbar from "../components/Navbar";
 import { connectSocket } from "../socket/socket";
+import { IconZap, IconFlame, IconClock, IconAlert } from "../components/Icons";
 
-const FORMAT_LABELS = { bullet: "⚡ Bullet", blitz: "🔥 Blitz", rapid: "⏱ Rapid" };
-const FORMAT_ACCENTS = { bullet: "#e8a838", blitz: "#81b64c", rapid: "#6baed6" };
-const SQUARES = Array.from({ length: 64 }, (_, i) => i);
+const FORMAT_META = {
+  bullet: {
+    label: "Bullet",
+    Icon: IconZap,
+    color: "text-[#C5A46D]",
+    badge: "bg-[#C5A46D]/16 border-[#C5A46D]/50 text-[#F3EBDD]",
+    btn: "bg-[#C5A46D] hover:bg-[#D4B47C] text-[#241D17]",
+    ring: "border-t-[#C5A46D]",
+    times: [{ label: "1 min", ms: 60000 }],
+  },
+  blitz: {
+    label: "Blitz",
+    Icon: IconFlame,
+    color: "text-[#A6B58A]",
+    badge: "bg-[#84966A]/22 border-[#84966A]/55 text-[#F3EBDD]",
+    btn: "bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17]",
+    ring: "border-t-[#84966A]",
+    times: [
+      { label: "3 min", ms: 180000 },
+      { label: "5 min", ms: 300000 },
+    ],
+  },
+  rapid: {
+    label: "Rapid",
+    Icon: IconClock,
+    color: "text-[#F3EBDD]",
+    badge: "bg-[#F3EBDD]/14 border-[#F3EBDD]/40 text-[#F3EBDD]",
+    btn: "bg-[#F3EBDD] hover:bg-white text-[#241D17]",
+    ring: "border-t-[#F3EBDD]",
+    times: [
+      { label: "10 min", ms: 600000 },
+      { label: "15 min", ms: 900000 },
+      { label: "30 min", ms: 1800000 },
+    ],
+  },
+};
 
 export default function Lobby() {
-  const navigate                      = useNavigate();
-  const [searching, setSearching]     = useState(false);
-  const [statusMsg, setStatusMsg]     = useState("");
-  const user                          = JSON.parse(localStorage.getItem("user")               || "{}");
-  const selectedFormat                = localStorage.getItem("selectedFormat")                || "rapid";
-  const selectedTimeControl           = parseInt(localStorage.getItem("selectedTimeControl")) || 600000;
+  const navigate = useNavigate();
+  const user = JSON.parse(localStorage.getItem("user") || "{}");
+  const initialFormat = localStorage.getItem("selectedFormat");
+  const selectedFormat = FORMAT_META[initialFormat] ? initialFormat : "rapid";
+  const meta = FORMAT_META[selectedFormat];
+  const FormatIcon = meta.Icon;
 
-  const formatLabel = FORMAT_LABELS[selectedFormat] ?? selectedFormat;
-  const timeLabel   = `${Math.round(selectedTimeControl / 60000)} min`;
-  const accent      = FORMAT_ACCENTS[selectedFormat] ?? "#c4a35a";
+  const initialMs = parseInt(localStorage.getItem("selectedTimeControl"), 10);
+  const validInitialMs = meta.times.some((t) => t.ms === initialMs)
+    ? initialMs
+    : meta.times[0].ms;
+
+  const [timeControl, setTimeControl] = useState(validInitialMs);
+  const [searching, setSearching] = useState(false);
+  const [statusMsg, setStatusMsg] = useState("");
+  const [errorMsg, setErrorMsg] = useState("");
+  const [elapsedSec, setElapsedSec] = useState(0);
+  const searchingRef = useRef(false);
+
+  useEffect(() => {
+    searchingRef.current = searching;
+  }, [searching]);
 
   useEffect(() => {
     const socket = connectSocket();
-    socket.on("waiting",      ({ message }) => setStatusMsg(message));
-    socket.on("gameStart",    ({ gameId, color, format, timeControl, opponent }) => {
-      localStorage.setItem("gameInfo", JSON.stringify({ gameId, color, format, timeControl, opponent }));
-      navigate(`/game/${gameId}`);
-    });
-    socket.on("connect_error", (err) => {
-      setStatusMsg("Connection failed: " + err.message);
+    if (!socket) {
+      navigate("/");
+      return;
+    }
+
+    const onWaiting = ({ message }) => setStatusMsg(message || "Searching for opponent…");
+    const onGameStart = ({ gameId, color, format, timeControl: tc, opponent }) => {
       setSearching(false);
-    });
+      localStorage.setItem(
+        "gameInfo",
+        JSON.stringify({ gameId, color, format, timeControl: tc, opponent })
+      );
+      navigate(`/game/${gameId}`);
+    };
+    const onError = ({ message }) => {
+      setErrorMsg(message || "Matchmaking error");
+      setSearching(false);
+    };
+    const onConnectError = (err) => {
+      setErrorMsg("Connection failed: " + err.message);
+      setSearching(false);
+    };
+
+    socket.on("waiting", onWaiting);
+    socket.on("gameStart", onGameStart);
+    socket.on("error", onError);
+    socket.on("connect_error", onConnectError);
+
     return () => {
-      socket.off("waiting");
-      socket.off("gameStart");
-      socket.off("connect_error");
+      if (searchingRef.current) {
+        socket.emit("cancelSearch");
+      }
+      socket.off("waiting", onWaiting);
+      socket.off("gameStart", onGameStart);
+      socket.off("error", onError);
+      socket.off("connect_error", onConnectError);
     };
   }, [navigate]);
 
+  useEffect(() => {
+    if (!searching) return;
+    const id = setInterval(() => setElapsedSec((s) => s + 1), 1000);
+    return () => clearInterval(id);
+  }, [searching]);
+
   const handleFindGame = () => {
     const socket = connectSocket();
+    if (!socket) return;
+    setErrorMsg("");
+    setElapsedSec(0);
     setSearching(true);
-    setStatusMsg("Searching for opponent…");
-    socket.emit("findMatch", { format: selectedFormat, timeControl: selectedTimeControl });
+    setStatusMsg("Searching for a rated opponent…");
+    localStorage.setItem("selectedTimeControl", String(timeControl));
+    socket.emit("findMatch", { format: selectedFormat, timeControl });
   };
 
   const handleCancel = () => {
     const socket = connectSocket();
-    socket.emit("cancelSearch");
+    socket?.emit("cancelSearch");
     setSearching(false);
+    setElapsedSec(0);
     setStatusMsg("");
   };
 
+  const ratingRange =
+    elapsedSec >= 30 ? "Any rating" : `±${200 + Math.floor(elapsedSec / 5) * 50}`;
+
   return (
-    <div style={s.root}>
-      {/* Chess board background */}
-      <div style={s.boardBg}>
-        {SQUARES.map((i) => {
-          const row = Math.floor(i / 8), col = i % 8;
-          return <div key={i} style={{ ...s.sq, background: (row + col) % 2 === 1 ? "#b58863" : "#f0d9b5" }} />;
-        })}
-      </div>
-      <div style={s.vignette} />
+    <div className="min-h-screen bg-transparent text-[#F3EBDD] flex flex-col">
+      <Navbar user={user} />
 
-      {/* Card */}
-      <div style={s.card}>
-        {/* Header */}
-        <div style={s.header}>
-          <div style={{ ...s.iconWrap, background: `${accent}18`, border: `1px solid ${accent}30` }}>
-            <span style={s.icon}>♛</span>
-          </div>
-          <h1 style={s.title}>Find a Game</h1>
-          <p style={s.subtitle}>Welcome, <span style={{ color: accent }}>{user.username ?? "Player"}</span></p>
-        </div>
-
-        {/* Divider */}
-        <div style={{ ...s.divider, background: `${accent}20` }} />
-
-        {/* Selected format info */}
-        <div style={s.infoBox}>
-          {[
-            { label: "Format",       val: formatLabel },
-            { label: "Time Control", val: timeLabel },
-            { label: "Your Rating",  val: user[`${selectedFormat}_rating`] ?? 800 },
-          ].map(({ label, val }) => (
-            <div key={label} style={s.infoRow}>
-              <span style={s.infoLabel}>{label}</span>
-              <span style={{ ...s.infoVal, color: accent }}>{val}</span>
+      <main className="cm-page-enter flex-1 flex items-center justify-center px-4 py-10">
+        <div className="w-full max-w-md rounded-2xl cm-glass-primary p-6 sm:p-8">
+          <div className="text-center mb-6">
+            <div className={`w-14 h-14 rounded-2xl border flex items-center justify-center mx-auto mb-4 ${meta.badge}`}>
+              <FormatIcon size={26} />
             </div>
-          ))}
-        </div>
+            <h1 className="font-editorial text-2xl sm:text-3xl font-bold text-[#F3EBDD]">
+              Find a Match
+            </h1>
+            <p className="text-xs text-[#B8AD9D] mt-1">
+              Queued as <span className={`font-semibold ${meta.color}`}>{user.username || "Player"}</span>
+            </p>
+          </div>
 
-        {/* Actions */}
-        {!searching ? (
-          <div style={s.btnGroup}>
-            <button
-              onClick={handleFindGame}
-              style={{ ...s.findBtn, background: accent, boxShadow: `0 4px 24px ${accent}40` }}
+          <div className="rounded-xl cm-glass-inset p-4 space-y-3 mb-5 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-[#B8AD9D] font-medium">Format</span>
+              <span className={`font-bold ${meta.color}`}>{meta.label}</span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-[#B8AD9D] font-medium">Your Rating</span>
+              <span className={`font-mono-num font-bold text-sm ${meta.color}`}>
+                {user[`${selectedFormat}_rating`] ?? 800}
+              </span>
+            </div>
+            <div className="pt-2 border-t border-[#F3EBDD]/10">
+              <div className="text-[#B8AD9D] font-medium mb-2">Time Control</div>
+              <div className="flex gap-2">
+                {meta.times.map((t) => (
+                  <button
+                    key={t.ms}
+                    type="button"
+                    disabled={searching}
+                    onClick={() => setTimeControl(t.ms)}
+                    className={`cm-btn flex-1 py-2 rounded-lg border text-xs font-semibold cursor-pointer disabled:opacity-60 ${
+                      timeControl === t.ms
+                        ? meta.badge
+                        : "bg-[#241D17]/60 border-[#F3EBDD]/12 text-[#B8AD9D] hover:text-[#F3EBDD]"
+                    }`}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {errorMsg && (
+            <div
+              role="alert"
+              className="flex items-center gap-2 rounded-xl bg-[#C95B53]/15 border border-[#C95B53]/40 px-3.5 py-2.5 text-xs text-[#E8968F] mb-4"
             >
-              Find Game
-            </button>
-            <button onClick={() => navigate("/home")} style={s.backBtn}>
-              ← Change Format
-            </button>
-          </div>
-        ) : (
-          <div style={s.searchingBox}>
-            <div style={{ ...s.spinnerWrap, borderColor: `${accent}40`, borderTopColor: accent }}>
-              <span style={s.spinnerIcon}>♟</span>
+              <IconAlert size={15} className="text-[#C95B53] shrink-0" />
+              <span>{errorMsg}</span>
             </div>
-            <p style={s.searchingText}>{statusMsg}</p>
-            <button onClick={handleCancel} style={{ ...s.cancelBtn, borderColor: `${accent}40`, color: accent }}>
-              Cancel Search
-            </button>
-          </div>
-        )}
-      </div>
+          )}
 
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap');
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        @keyframes fadeUp  { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes spin    { to { transform: rotate(360deg); } }
-        @keyframes pulse   { 0%,100% { opacity:1; } 50% { opacity:0.5; } }
+          {!searching ? (
+            <div className="space-y-2.5">
+              <button
+                type="button"
+                onClick={handleFindGame}
+                className={`cm-btn w-full py-3 rounded-xl font-bold text-sm cursor-pointer shadow-[0_6px_18px_rgba(0,0,0,0.24)] ${meta.btn}`}
+              >
+                Find Opponent →
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate("/home")}
+                className="cm-btn w-full py-2.5 rounded-xl cm-glass-inset text-[#F3EBDD] text-xs font-semibold hover:border-[#F3EBDD]/25 cursor-pointer"
+              >
+                ← Change Format
+              </button>
+            </div>
+          ) : (
+            <div className="text-center py-3 space-y-4">
+              <div className="relative w-14 h-14 mx-auto flex items-center justify-center">
+                <div
+                  className={`absolute inset-0 rounded-full border-2 border-[#F3EBDD]/15 ${meta.ring} animate-spin`}
+                  style={{ animationDuration: "1s" }}
+                />
+                <span className={`text-xl ${meta.color}`}>♞</span>
+              </div>
 
-        @media (max-width: 480px) {
-          .lobby-card { padding: 32px 20px !important; margin: 16px !important; }
-        }
-      `}</style>
+              <div>
+                <p className="text-sm font-semibold text-[#F3EBDD]">{statusMsg}</p>
+                <p className="text-xs text-[#B8AD9D] mt-1 font-mono-num">
+                  Elapsed {Math.floor(elapsedSec / 60)}:{String(elapsedSec % 60).padStart(2, "0")} · Range {ratingRange}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleCancel}
+                className="cm-btn w-full py-2.5 rounded-xl bg-[#C95B53]/15 border border-[#C95B53]/40 text-[#E8968F] text-xs font-semibold hover:bg-[#C95B53]/24 cursor-pointer"
+              >
+                Cancel Search
+              </button>
+            </div>
+          )}
+        </div>
+      </main>
     </div>
   );
 }
-
-const s = {
-  root:    { minHeight: "100vh", display: "flex", alignItems: "center", justifyContent: "center", background: "#1a0e07", position: "relative", overflow: "hidden", fontFamily: "'DM Sans', sans-serif", padding: "20px" },
-  boardBg: { position: "fixed", inset: 0, display: "grid", gridTemplateColumns: "repeat(8,1fr)", gridTemplateRows: "repeat(8,1fr)", opacity: 0.06, transform: "rotate(12deg) scale(1.5)", pointerEvents: "none" },
-  sq:      { width: "100%", height: "100%" },
-  vignette:{ position: "fixed", inset: 0, background: "radial-gradient(ellipse at center, transparent 20%, #1a0e07 80%)", pointerEvents: "none" },
-
-  card: {
-    position: "relative", zIndex: 10,
-    background: "rgba(44,26,14,0.9)",
-    border: "1px solid rgba(196,163,90,0.2)",
-    borderRadius: "10px",
-    padding: "40px 36px",
-    width: "100%", maxWidth: "420px",
-    boxShadow: "0 24px 80px rgba(0,0,0,0.6)",
-    backdropFilter: "blur(16px)",
-    animation: "fadeUp 0.5s ease both",
-  },
-
-  header:   { textAlign: "center", marginBottom: "24px" },
-  iconWrap: { width: "56px", height: "56px", borderRadius: "14px", display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto 16px" },
-  icon:     { fontSize: "1.8rem" },
-  title:    { fontFamily: "'Playfair Display', serif", fontSize: "1.8rem", fontWeight: 700, color: "#f0e6d3", marginBottom: "6px", lineHeight: 1.2 },
-  subtitle: { fontSize: "0.875rem", color: "#8a7055", fontWeight: 300 },
-
-  divider: { height: "1px", borderRadius: "1px", marginBottom: "24px" },
-
-  infoBox: { background: "rgba(0,0,0,0.25)", borderRadius: "8px", padding: "16px 20px", marginBottom: "28px", display: "flex", flexDirection: "column", gap: "12px", border: "1px solid rgba(196,163,90,0.08)" },
-  infoRow:  { display: "flex", justifyContent: "space-between", alignItems: "center" },
-  infoLabel:{ fontSize: "0.72rem", color: "#8a7055", textTransform: "uppercase", letterSpacing: "0.1em", fontWeight: 500 },
-  infoVal:  { fontSize: "1rem", fontWeight: 700, fontFamily: "'Playfair Display', serif" },
-
-  btnGroup: { display: "flex", flexDirection: "column", gap: "10px" },
-  findBtn:  { width: "100%", padding: "14px", border: "none", borderRadius: "5px", color: "#0d1f05", fontSize: "1rem", fontWeight: 700, cursor: "pointer", letterSpacing: "0.05em", fontFamily: "'DM Sans', sans-serif", transition: "opacity 0.2s" },
-  backBtn:  { width: "100%", padding: "12px", background: "transparent", border: "1px solid rgba(196,163,90,0.2)", borderRadius: "5px", color: "#8a7055", fontSize: "0.88rem", cursor: "pointer", fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s" },
-
-  searchingBox:  { display: "flex", flexDirection: "column", alignItems: "center", gap: "16px", padding: "8px 0" },
-  spinnerWrap:   { width: "52px", height: "52px", borderRadius: "50%", border: "2px solid", display: "flex", alignItems: "center", justifyContent: "center", animation: "spin 1.2s linear infinite" },
-  spinnerIcon:   { fontSize: "1.4rem", animation: "pulse 1.2s ease infinite" },
-  searchingText: { color: "#8a7055", fontSize: "0.9rem", animation: "pulse 2s ease infinite" },
-  cancelBtn:     { padding: "10px 32px", background: "transparent", border: "1px solid", borderRadius: "4px", fontSize: "0.88rem", cursor: "pointer", fontFamily: "'DM Sans', sans-serif", transition: "all 0.2s" },
-};

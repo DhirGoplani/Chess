@@ -1,121 +1,161 @@
-import React from "react";
+import {
+  RefreshCw,
+  Handshake,
+  Flag,
+  Zap,
+  Users,
+  History,
+  Cpu,
+  Crown,
+  User,
+  LogOut,
+  Shield,
+  ArrowLeft,
+  Settings,
+  Flame,
+  Clock,
+  Trophy,
+  Check,
+  X,
+  Search,
+  UserPlus,
+  Copy,
+  Swords,
+  Eye,
+  EyeOff,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
+  Trash2,
+  Menu,
+  AlertTriangle,
+} from "lucide-react";
 
 export function IconFlip({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M21 12A9 9 0 0 0 6 5.3L3 8" />
-      <path d="M3 3v5h5" />
-      <path d="M3 12a9 9 0 0 0 15 6.7l3-2.7" />
-      <path d="M21 21v-5h-5" />
-    </svg>
-  );
+  return <RefreshCw size={size} className={className} />;
+}
+
+export function IconRefresh({ size = 18, className = "" }) {
+  return <RefreshCw size={size} className={className} />;
 }
 
 export function IconDraw({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M8 12h8" />
-      <path d="M12 8v8" />
-    </svg>
-  );
+  return <Handshake size={size} className={className} />;
 }
 
 export function IconFlag({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z" />
-      <line x1="4" y1="22" x2="4" y2="15" />
-    </svg>
-  );
+  return <Flag size={size} className={className} />;
 }
 
 export function IconZap({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" />
-    </svg>
-  );
+  return <Zap size={size} className={className} />;
 }
 
 export function IconUsers({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-      <circle cx="9" cy="7" r="4" />
-      <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-      <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-    </svg>
-  );
+  return <Users size={size} className={className} />;
 }
 
 export function IconHistory({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <circle cx="12" cy="12" r="10" />
-      <polyline points="12 6 12 12 16 14" />
-    </svg>
-  );
+  return <History size={size} className={className} />;
 }
 
 export function IconCpu({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <rect x="4" y="4" width="16" height="16" rx="2" ry="2" />
-      <rect x="9" y="9" width="6" height="6" />
-      <line x1="9" y1="1" x2="9" y2="4" />
-      <line x1="15" y1="1" x2="15" y2="4" />
-      <line x1="9" y1="20" x2="9" y2="23" />
-      <line x1="15" y1="20" x2="15" y2="23" />
-      <line x1="20" y1="9" x2="23" y2="9" />
-      <line x1="20" y1="15" x2="23" y2="15" />
-      <line x1="1" y1="9" x2="4" y2="9" />
-      <line x1="1" y1="15" x2="4" y2="15" />
-    </svg>
-  );
+  return <Cpu size={size} className={className} />;
 }
 
 export function IconCrown({ size = 22, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M2 4l3 12h14l3-12-6 7-4-7-4 7-6-7z" />
-      <circle cx="12" cy="4" r="1" />
-    </svg>
-  );
+  return <Crown size={size} className={className} />;
 }
 
 export function IconUser({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-      <circle cx="12" cy="7" r="4" />
-    </svg>
-  );
+  return <User size={size} className={className} />;
 }
 
 export function IconLogOut({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-      <polyline points="16 17 21 12 16 7" />
-      <line x1="21" y1="12" x2="9" y2="12" />
-    </svg>
-  );
+  return <LogOut size={size} className={className} />;
 }
 
 export function IconShield({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-    </svg>
-  );
+  return <Shield size={size} className={className} />;
 }
 
 export function IconArrowLeft({ size = 18, className = "" }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
-      <line x1="19" y1="12" x2="5" y2="12" />
-      <polyline points="12 19 5 12 12 5" />
-    </svg>
-  );
+  return <ArrowLeft size={size} className={className} />;
+}
+
+export function IconSettings({ size = 18, className = "" }) {
+  return <Settings size={size} className={className} />;
+}
+
+export function IconFlame({ size = 18, className = "" }) {
+  return <Flame size={size} className={className} />;
+}
+
+export function IconClock({ size = 18, className = "" }) {
+  return <Clock size={size} className={className} />;
+}
+
+export function IconTrophy({ size = 18, className = "" }) {
+  return <Trophy size={size} className={className} />;
+}
+
+export function IconCheck({ size = 18, className = "" }) {
+  return <Check size={size} className={className} />;
+}
+
+export function IconX({ size = 18, className = "" }) {
+  return <X size={size} className={className} />;
+}
+
+export function IconSearch({ size = 18, className = "" }) {
+  return <Search size={size} className={className} />;
+}
+
+export function IconUserPlus({ size = 18, className = "" }) {
+  return <UserPlus size={size} className={className} />;
+}
+
+export function IconCopy({ size = 18, className = "" }) {
+  return <Copy size={size} className={className} />;
+}
+
+export function IconSwords({ size = 18, className = "" }) {
+  return <Swords size={size} className={className} />;
+}
+
+export function IconEye({ size = 18, className = "" }) {
+  return <Eye size={size} className={className} />;
+}
+
+export function IconEyeOff({ size = 18, className = "" }) {
+  return <EyeOff size={size} className={className} />;
+}
+
+export function IconChevronLeft({ size = 18, className = "" }) {
+  return <ChevronLeft size={size} className={className} />;
+}
+
+export function IconChevronRight({ size = 18, className = "" }) {
+  return <ChevronRight size={size} className={className} />;
+}
+
+export function IconChevronsLeft({ size = 18, className = "" }) {
+  return <ChevronsLeft size={size} className={className} />;
+}
+
+export function IconChevronsRight({ size = 18, className = "" }) {
+  return <ChevronsRight size={size} className={className} />;
+}
+
+export function IconTrash({ size = 18, className = "" }) {
+  return <Trash2 size={size} className={className} />;
+}
+
+export function IconMenu({ size = 18, className = "" }) {
+  return <Menu size={size} className={className} />;
+}
+
+export function IconAlert({ size = 18, className = "" }) {
+  return <AlertTriangle size={size} className={className} />;
 }

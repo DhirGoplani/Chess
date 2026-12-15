@@ -1,92 +1,100 @@
 export default function Square({
+  square,
   isLight,
   isSelected,
   isLastMove,
   isCheck,
   isPremove,
-  legalMove,      // null | "move" | "capture"
-  rank,           // 1-8, show on leftmost file
-  file,           // a-h, show on bottom rank
-  showRank,       // bool
-  showFile,       // bool
-  size,           // px — measured sqPx
-  onClick,
+  isDragTarget,
+  legalMove, // null | "move" | "capture"
+  rank,
+  file,
+  showRank,
+  showFile,
+  onPointerDown,
   children,
 }) {
-  // Preserved Original Warm Board Colors
-  let bg = isLight ? "#f0d9b5" : "#b58863";
+  // Warm Ivory × Muted Olive Architectural Board
+  let bg = isLight ? "#EFE4CE" : "#84966A";
 
-  // Active Overlays
-  if (isLastMove) bg = isLight ? "#f7f769" : "#baca44";
-  if (isSelected) bg = isLight ? "#f7f769" : "#baca44";
-  if (isPremove)  bg = isLight ? "#fca5a5" : "#dc2626";
-  if (isCheck)    bg = "#e53935";
+  if (isLastMove) {
+    bg = isLight ? "#E2CA82" : "#9FAD6F";
+  }
+  if (isSelected) {
+    bg = "#F2CE68";
+  }
+  if (isPremove) {
+    bg = isLight ? "#8FA6B8" : "#5D778C";
+  }
+
+  const labelColor = isLight ? "#5B6B46" : "#EFE4CE";
 
   return (
     <div
-      onClick={onClick}
-      style={{ backgroundColor: bg, width: size, height: size }}
-      className="relative flex items-center justify-center cursor-pointer transition-[background-color] duration-150 select-none overflow-hidden"
+      data-square={square}
+      onPointerDown={onPointerDown}
+      style={{ backgroundColor: bg }}
+      className="relative w-full h-full flex items-center justify-center cursor-pointer select-none overflow-hidden transition-colors duration-100"
     >
-      {/* Rank label — top-left corner */}
+      {/* Rank label (top-left of leftmost column) */}
       {showRank && (
         <span
-          className="absolute top-[2px] left-[4px] text-[10px] font-extrabold leading-none pointer-events-none tracking-tighter select-none"
-          style={{ color: isLight ? "#b58863" : "#f0d9b5", opacity: 0.9 }}
+          className="absolute top-[2px] left-[4px] font-mono-num text-[10px] sm:text-[11px] font-bold leading-none pointer-events-none select-none z-10"
+          style={{ color: labelColor, opacity: 0.92 }}
         >
           {rank}
         </span>
       )}
 
-      {/* File label — bottom-right corner */}
+      {/* File label (bottom-right of bottom row) */}
       {showFile && (
         <span
-          className="absolute bottom-[2px] right-[4px] text-[10px] font-extrabold leading-none pointer-events-none tracking-tighter select-none"
-          style={{ color: isLight ? "#b58863" : "#f0d9b5", opacity: 0.9 }}
+          className="absolute bottom-[2px] right-[4px] font-mono-num text-[10px] sm:text-[11px] font-bold leading-none pointer-events-none select-none z-10"
+          style={{ color: labelColor, opacity: 0.92 }}
         >
           {file}
         </span>
       )}
 
-      {/* Legal Move Target Dot */}
+      {/* King in check restrained radial highlight */}
+      {isCheck && (
+        <div
+          className="absolute inset-0 pointer-events-none z-10"
+          style={{
+            background:
+              "radial-gradient(circle at center, rgba(201,91,83,0.92) 0%, rgba(180,62,56,0.58) 46%, rgba(145,42,38,0) 78%)",
+          }}
+        />
+      )}
+
+      {/* Drag hover outline */}
+      {isDragTarget && (
+        <div
+          className="absolute inset-0 pointer-events-none z-20"
+          style={{ boxShadow: "inset 0 0 0 3px rgba(243,235,221,0.82)" }}
+        />
+      )}
+
+      {/* Legal Move Dot */}
       {legalMove === "move" && (
         <div
-          className="absolute w-[28%] h-[28%] rounded-full pointer-events-none z-10 shadow-sm"
-          style={{ background: "rgba(0,0,0,0.22)" }}
+          className="absolute w-[28%] h-[28%] rounded-full pointer-events-none z-20"
+          style={{ background: "rgba(36, 29, 23, 0.25)" }}
         />
       )}
 
       {/* Legal Capture Ring */}
       {legalMove === "capture" && (
         <div
-          className="absolute inset-0 rounded-full pointer-events-none z-10"
-          style={{ boxShadow: "inset 0 0 0 7px rgba(0,0,0,0.22)" }}
+          className="absolute inset-[6%] rounded-full pointer-events-none z-20 border-[5px] sm:border-[6px]"
+          style={{ borderColor: "rgba(36, 29, 23, 0.25)" }}
         />
       )}
 
-      {/* Premove Light Red Pulsing Overlay */}
-      {isPremove && (
-        <div
-          className="absolute inset-0 pointer-events-none z-10 animate-pulse"
-          style={{ background: "rgba(239, 68, 68, 0.4)", border: "2px solid #ef4444" }}
-        />
-      )}
-
-      {/* Check Pulsing Red Glow */}
-      {isCheck && (
-        <div
-          className="absolute inset-0 pointer-events-none z-10 animate-pulse shadow-[inset_0_0_12px_#ef4444]"
-          style={{ background: "rgba(239, 68, 68, 0.45)" }}
-        />
-      )}
-
-      {/* Hover Highlight Overlay */}
-      <div
-        className="absolute inset-0 opacity-0 hover:opacity-100 pointer-events-none transition-opacity duration-150"
-        style={{ background: "rgba(255,255,255,0.12)" }}
-      />
-
-      {children}
+      {/* Piece */}
+      <div className="relative z-10 w-full h-full flex items-center justify-center">
+        {children}
+      </div>
     </div>
   );
 }

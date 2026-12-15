@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { toastManager } from "../utils/toast";
+import { IconCheck, IconX } from "./Icons";
 
 export default function ToastContainer() {
   const [toasts, setToasts] = useState([]);
@@ -25,37 +26,52 @@ export default function ToastContainer() {
   if (toasts.length === 0) return null;
 
   return (
-    <div className="fixed top-5 right-5 z-[9999] flex flex-col gap-2.5 max-w-sm w-full pointer-events-none px-4 sm:px-0">
+    <div
+      aria-live="polite"
+      className="fixed top-4 right-4 z-[9999] flex flex-col gap-2 max-w-sm w-full pointer-events-none px-4 sm:px-0"
+    >
       {toasts.map((toast) => {
-        let border = "border-[rgba(196,163,90,0.35)]";
-        let iconColor = "text-[#c4a35a]";
-        let icon = "ℹ";
+        let style = "border-[#F3EBDD]/16 text-[#F3EBDD]";
+        let badge = "bg-[#241D17]/70 text-[#B8AD9D]";
+        let symbol = "ℹ";
 
         if (toast.type === "success") {
-          border = "border-[rgba(129,182,76,0.45)]";
-          iconColor = "text-[#81b64c]";
-          icon = "✓";
+          style = "border-[#84966A]/60 text-[#F3EBDD]";
+          badge = "bg-[#84966A]/22 text-[#A6B58A]";
+          symbol = <IconCheck size={14} />;
         } else if (toast.type === "error") {
-          border = "border-[rgba(229,57,53,0.45)]";
-          iconColor = "text-[#e53935]";
-          icon = "✕";
+          style = "border-[#C95B53]/60 text-[#F3EBDD]";
+          badge = "bg-[#C95B53]/20 text-[#E8968F]";
+          symbol = <IconX size={14} />;
         } else if (toast.type === "game") {
-          border = "border-[rgba(232,168,56,0.5)]";
-          iconColor = "text-[#e8a838]";
-          icon = "♞";
+          style = "border-[#C5A46D]/60 text-[#F3EBDD]";
+          badge = "bg-[#C5A46D]/20 text-[#C5A46D]";
+          symbol = "♞";
         }
 
         return (
           <div
             key={toast.id}
             onClick={() => removeToast(toast.id)}
-            className={`pointer-events-auto flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-[rgba(26,14,7,0.95)] border ${border} backdrop-blur-xl shadow-[0_12px_32px_rgba(0,0,0,0.7)] text-[#f0e6d3] text-xs font-medium animate-[slideDown_0.2s_ease-out_both] cursor-pointer hover:brightness-110 transition-all`}
+            className={`pointer-events-auto flex items-center justify-between gap-3 px-3.5 py-3 rounded-xl cm-glass-modal border ${style} text-xs font-medium cursor-pointer hover:border-[#F3EBDD]/28 transition-colors animate-[slideDown_0.22s_cubic-bezier(0.22,1,0.36,1)_both]`}
           >
-            <div className="flex items-center gap-2.5">
-              <span className={`text-sm font-bold ${iconColor}`}>{icon}</span>
-              <span>{toast.message}</span>
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className={`w-6 h-6 rounded-lg flex items-center justify-center shrink-0 font-bold ${badge}`}>
+                {symbol}
+              </span>
+              <span className="truncate">{toast.message}</span>
             </div>
-            <span className="text-[10px] text-[#8a7055] hover:text-[#f0e6d3]">✕</span>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                removeToast(toast.id);
+              }}
+              aria-label="Dismiss notification"
+              className="text-[#B8AD9D] hover:text-[#F3EBDD] p-1 shrink-0 cursor-pointer"
+            >
+              <IconX size={13} />
+            </button>
           </div>
         );
       })}

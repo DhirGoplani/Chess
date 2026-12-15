@@ -5,6 +5,7 @@ import { logout } from "./logoutController.js";
 import { forgotpassword } from "./forgotpassword.js";
 import { resetPassword } from "./resetpassword.js";
 import { changePassword } from "./changepassword.js";
+import { getMe } from "./userController.js";
 import { verifyToken } from "./authMiddleware.js";
 
 const router = express.Router();
@@ -12,6 +13,7 @@ const router = express.Router();
 router.post("/register", register);
 router.post("/login", login);
 router.post("/logout", verifyToken, logout);
+router.get("/me", verifyToken, getMe);
 router.post("/forgotpassword", forgotpassword);
 router.post("/resetpassword", resetPassword);
 router.patch("/changepassword", verifyToken, changePassword);

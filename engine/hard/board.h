@@ -75,5 +75,6 @@ public:
     // New functions
     Move makeMove(string from, string to, int promotion = -1);
     void unmakeMove(Move& move);
-    bool isInCheck(int colour);  
+    bool isInCheck(int colour);
+    bool isSquareAttacked(int idx, int colour);
 };

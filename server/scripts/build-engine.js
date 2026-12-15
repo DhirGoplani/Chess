@@ -9,6 +9,9 @@ const isWindows = process.platform === "win32";
 
 function findCompiler() {
   const candidates = ["g++", "clang++"];
+  if (isWindows) {
+    candidates.push("C:\\mingw64\\bin\\g++.exe", "C:\\msys64\\mingw64\\bin\\g++.exe");
+  }
   for (const compiler of candidates) {
     try {
       execFileSync(compiler, ["--version"], { stdio: "ignore" });

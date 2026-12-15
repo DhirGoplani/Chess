@@ -1,11 +1,13 @@
 import express from "express";
-import { createGame, makeMove, resignGame } from "./pvcController.js";
+import { createGame, getGame, makeMove, resignGame } from "./pvcController.js";
 import { verifyToken } from "../auth/authMiddleware.js";
+
 const router = express.Router();
 router.use(verifyToken);
 
 router.post("/create", createGame);
-router.post("/move",   makeMove);
+router.get("/:gameId", getGame);
+router.post("/move", makeMove);
 router.post("/resign", resignGame);
 
 export default router;

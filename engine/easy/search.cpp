@@ -3,9 +3,89 @@
 #include <string>
 #include <algorithm>
 #include <climits>
+#include <cstdint>
 using namespace std;
 
 int evaluate(Board& board);
+
+static const int MAX_PLY    = 64;
+static const int MATE_SCORE = 100000;
+
+static int g_rootColour = Board::WHITE;
+static uint64_t g_searchKeys[MAX_PLY];
+static vector<uint64_t> g_gameHistory;
+
+static uint64_t ZOBRIST_PIECES[2][6][64];
+static uint64_t ZOBRIST_SIDE;
+static uint64_t ZOBRIST_CASTLING[16];
+static uint64_t ZOBRIST_EP[8];
+static bool g_zobristInit = false;
+
+static void initZobrist() {
+    if (g_zobristInit) return;
+    uint64_t seed = 1070372ULL;
+    auto rng = [&seed]() {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        return seed;
+    };
+    for (int c = 0; c < 2; c++)
+        for (int p = 0; p < 6; p++)
+            for (int sq = 0; sq < 64; sq++)
+                ZOBRIST_PIECES[c][p][sq] = rng();
+    ZOBRIST_SIDE = rng();
+    for (int i = 0; i < 16; i++) ZOBRIST_CASTLING[i] = rng();
+    for (int i = 0; i < 8; i++)  ZOBRIST_EP[i] = rng();
+    g_zobristInit = true;
+}
+
+static uint64_t computeZobrist(Board& board, int sideToMove) {
+    initZobrist();
+    uint64_t key = 0;
+    for (int c = 0; c < 2; c++) {
+        for (int p = 0; p < 6; p++) {
+            BB bb = board.pieces[c][p];
+            while (bb) {
+                int sq = __builtin_ctzll(bb);
+                bb &= bb - 1;
+                key ^= ZOBRIST_PIECES[c][p][sq];
+            }
+        }
+    }
+    if (sideToMove == Board::BLACK) key ^= ZOBRIST_SIDE;
+    int castleMask = (board.castlingRights.WhiteKingSide  ? 1 : 0)
+                   | (board.castlingRights.WhiteQueenSide ? 2 : 0)
+                   | (board.castlingRights.BlackKingSide  ? 4 : 0)
+                   | (board.castlingRights.BlackQueenSide ? 8 : 0);
+    key ^= ZOBRIST_CASTLING[castleMask];
+    if (!board.enPassantSquare.empty()) {
+        int epFile = board.enPassantSquare[0] - 'a';
+        if (epFile >= 0 && epFile < 8) key ^= ZOBRIST_EP[epFile];
+    }
+    return key;
+}
+
+static bool isRepetition(uint64_t posKey, int ply) {
+    for (int i = 0; i < ply && i < MAX_PLY; i++) {
+        if (g_searchKeys[i] == posKey) return true;
+    }
+    if (!g_gameHistory.empty()) {
+        size_t limit = g_gameHistory.size() > 1 ? g_gameHistory.size() - 1 : 0;
+        for (size_t i = 0; i < limit; i++) {
+            if (g_gameHistory[i] == posKey) return true;
+        }
+    }
+    return false;
+}
+
+void clearGameHistory() {
+    g_gameHistory.clear();
+}
+
+void pushGamePosition(Board& board, int sideToMove) {
+    g_gameHistory.push_back(computeZobrist(board, sideToMove));
+}
 
 static int popLSB(BB& b) {
     int idx = __builtin_ctzll(b);
@@ -132,22 +212,39 @@ static void scoreMoves(Board& board, vector<SearchMove>& moves, int colour) {
          [](const SearchMove& a, const SearchMove& b) { return a.score > b.score; });
 }
 
-static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour) {
-    if (depth == 0) return evaluate(board);
+static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour, int ply, uint64_t posKey) {
+    if (ply < MAX_PLY) g_searchKeys[ply] = posKey;
+
+    if (ply > 0 && isRepetition(posKey, ply)) {
+        return (g_rootColour == Board::WHITE) ? -50 : 50;
+    }
+
+    if (depth == 0) {
+        if (ply <= 1) {
+            vector<SearchMove> leafMoves = generateLegalMoves(board, colour);
+            if (leafMoves.empty()) {
+                if (board.isInCheck(colour))
+                    return (colour == Board::WHITE) ? (-MATE_SCORE + ply) : (MATE_SCORE - ply);
+                return (g_rootColour == Board::WHITE) ? -50 : 50;
+            }
+        }
+        return evaluate(board);
+    }
 
     vector<SearchMove> moves = generateLegalMoves(board, colour);
     scoreMoves(board, moves, colour);
     if(moves.empty()) {
         if(board.isInCheck(colour))
-            return (colour == Board::WHITE) ? -100000 : 100000;
-        return 0;
+            return (colour == Board::WHITE) ? (-MATE_SCORE + ply) : (MATE_SCORE - ply);
+        return (g_rootColour == Board::WHITE) ? -50 : 50;
     }
 
     if(colour == Board::WHITE) {
         int maxScore = INT_MIN;
         for (auto& m : moves) {
             Move mv = board.makeMove(m.from, m.to, m.promotion);
-            int score = alphaBeta(board, depth - 1, alpha, beta, Board::BLACK);
+            uint64_t childKey = computeZobrist(board, Board::BLACK);
+            int score = alphaBeta(board, depth - 1, alpha, beta, Board::BLACK, ply + 1, childKey);
             board.unmakeMove(mv);
             maxScore = max(maxScore, score);
             alpha    = max(alpha, score);
@@ -159,7 +256,8 @@ static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour) {
         int minScore = INT_MAX;
         for (auto& m : moves) {
             Move mv = board.makeMove(m.from, m.to, m.promotion);
-            int score = alphaBeta(board, depth - 1, alpha, beta, Board::WHITE);
+            uint64_t childKey = computeZobrist(board, Board::WHITE);
+            int score = alphaBeta(board, depth - 1, alpha, beta, Board::WHITE, ply + 1, childKey);
             board.unmakeMove(mv);
             minScore = min(minScore, score);
             beta     = min(beta, score);
@@ -170,6 +268,10 @@ static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour) {
 }
 
 pair<string, string> getBestMove(Board& board, int colour, int depth, int& bestPromotion) {
+    g_rootColour = colour;
+    uint64_t rootKey = computeZobrist(board, colour);
+    g_searchKeys[0] = rootKey;
+
     vector<SearchMove> moves = generateLegalMoves(board, colour);
     scoreMoves(board, moves, colour);
 
@@ -181,8 +283,9 @@ pair<string, string> getBestMove(Board& board, int colour, int depth, int& bestP
 
     for (auto& m : moves) {
         Move mv    = board.makeMove(m.from, m.to, m.promotion);
+        uint64_t childKey = computeZobrist(board, 1 - colour);
         int score  = alphaBeta(board, depth - 1, alpha, beta,
-                               1 - colour);
+                               1 - colour, 1, childKey);
         board.unmakeMove(mv);
 
         bool better = (colour == Board::WHITE) ? score > bestScore

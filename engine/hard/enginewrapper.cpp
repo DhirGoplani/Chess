@@ -7,6 +7,8 @@ using namespace std;
 pair<string,string> getBestMove(Board&, int colour, int depth, int& promo);
 bool hasLegalMoves(Board& board, int colour);
 void setTimeLimitMs(int ms);
+void clearGameHistory();
+void pushGamePosition(Board& board, int sideToMove);
 
 static const int TIME_LIMIT_MS  = 2500;
 static const int MAX_DEPTH      = 6;
@@ -47,17 +49,12 @@ static void engineReplies(Board& board, int engineColour, int humanColour) {
         return;
     }
     board.makeMove(ef, et, promo);
+    pushGamePosition(board, humanColour);
     if (promo != -1)
         cout << "bestmove " << ef << " " << et << " " << promoChar(promo) << "\n";
     else
         cout << "bestmove " << ef << " " << et << "\n";
     cout.flush();
-
-    if (!hasLegalMoves(board, humanColour)) {
-        if (board.isInCheck(humanColour)) cout << "gameover checkmate\n";
-        else cout << "gameover stalemate\n";
-        cout.flush();
-    }
 }
 
 int main(){
@@ -67,6 +64,8 @@ int main(){
 
     Board board;
     board.initialise();
+    clearGameHistory();
+    pushGamePosition(board, Board::WHITE);
 
     setTimeLimitMs(TIME_LIMIT_MS);
 
@@ -83,6 +82,7 @@ int main(){
         int promo = -1;
         auto [f, t] = getBestMove(board, Board::WHITE, MAX_DEPTH, promo);
         board.makeMove(f, t, promo);
+        pushGamePosition(board, Board::BLACK);
         if (promo != -1)
             cout << "bestmove " << f << " " << t << " " << promoChar(promo) << "\n";
         else
@@ -102,6 +102,8 @@ int main(){
         if (cmd == "sync") {
             Board fresh;
             fresh.initialise();
+            clearGameHistory();
+            pushGamePosition(fresh, Board::WHITE);
             bool ok = true;
             int applied = 0;
             string mfrom, mto, mpromo;
@@ -110,6 +112,7 @@ int main(){
                 Move m = fresh.makeMove(mfrom, mto, promo);
                 if (m.piece == -1) { ok = false; break; }
                 applied++;
+                pushGamePosition(fresh, (applied % 2 == 0) ? Board::WHITE : Board::BLACK);
             }
             if (!ok) {
                 cout << "error sync failed at move " << (applied + 1) << "\n";
@@ -147,6 +150,7 @@ int main(){
                 cout.flush();
                 continue;
             }
+            pushGamePosition(board, engineColour);
 
             if (!hasLegalMoves(board, engineColour)) {
                 if (board.isInCheck(engineColour))

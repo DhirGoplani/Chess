@@ -147,36 +147,39 @@ void Board::unmakeMove(Move& move){
     castlingRights  = move.prevCastling;  
 }
 
-bool Board::isInCheck(int colour) {
+bool Board::isSquareAttacked(int idx, int colour) {
     int enemy = 1 - colour;
-
-    BB kingBB = pieces[colour][KING];
-    int kingIdx = 0;
-    while (!((kingBB >> kingIdx) & 1)) kingIdx++;
-    string kingSq = indexToSquare(kingIdx);
+    string sq = indexToSquare(idx);
 
     if(colour == 0) {
-        BB kingBit = 1ULL << kingIdx;
-        BB pawnAttacks = ((kingBit << 9) & ~afile) | ((kingBit << 7) & ~hfile);
+        BB bit = 1ULL << idx;
+        BB pawnAttacks = ((bit << 9) & ~afile) | ((bit << 7) & ~hfile);
         if (pawnAttacks & pieces[enemy][PAWN]) return true;
     }
     else{
-        BB kingBit = 1ULL << kingIdx;
-        BB pawnAttacks = ((kingBit >> 9) & ~hfile) | ((kingBit >> 7) & ~afile);
+        BB bit = 1ULL << idx;
+        BB pawnAttacks = ((bit >> 9) & ~hfile) | ((bit >> 7) & ~afile);
         if(pawnAttacks & pieces[enemy][PAWN]) return true;
     }
 
-    BB knightMoves = KnightMoves(kingSq, colour);
+    BB knightMoves = KnightMoves(sq, colour);
     if(knightMoves & pieces[enemy][KNIGHT]) return true;
 
-    BB bishopQueenAttacks = BishopMoves(kingSq, colour);
+    BB bishopQueenAttacks = BishopMoves(sq, colour);
     if(bishopQueenAttacks & (pieces[enemy][BISHOP] | pieces[enemy][QUEEN])) return true;
 
-    BB rookQueenAttacks = RookMoves(kingSq, colour);
+    BB rookQueenAttacks = RookMoves(sq, colour);
     if(rookQueenAttacks & (pieces[enemy][ROOK] | pieces[enemy][QUEEN])) return true;
 
-    BB kingAttacks = KingMoves(kingSq, colour);
+    BB kingAttacks = KingMoves(sq, colour);
     if(kingAttacks & pieces[enemy][KING]) return true;
 
     return false;
+}
+
+bool Board::isInCheck(int colour) {
+    BB kingBB = pieces[colour][KING];
+    if (!kingBB) return false;
+    int kingIdx = __builtin_ctzll(kingBB);
+    return isSquareAttacked(kingIdx, colour);
 }

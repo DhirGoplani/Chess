@@ -1,69 +1,180 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useMemo } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { Chess } from "chess.js";
 import Board from "../components/board";
+import CapturedPieces from "../components/CapturedPieces";
+import ConfirmModal from "../components/ConfirmModal";
+import SettingsModal from "../components/SettingsModal";
 import { connectSocket } from "../socket/socket";
+import { getApiUrl } from "../utils/apiUrl";
 import { playSound, playMoveSound } from "../utils/sound";
+import { showToast } from "../utils/toast";
+import { computeMaterialAndCaptures } from "../utils/captured";
+import {
+  IconFlip,
+  IconDraw,
+  IconFlag,
+  IconSettings,
+  IconTrophy,
+  IconSwords,
+  IconHistory,
+  IconArrowLeft,
+} from "../components/Icons";
 
 const formatTime = (ms) => {
   const total = Math.max(0, Math.floor(ms / 1000));
-  const m     = Math.floor(total / 60);
-  const s     = total % 60;
+  const m = Math.floor(total / 60);
+  const s = total % 60;
   return `${m}:${s.toString().padStart(2, "0")}`;
 };
 
-export default function Game() {
-  const { gameId }                      = useParams();
-  const navigate                        = useNavigate();
-  const [chess]                         = useState(new Chess());
-  const [timers, setTimers]             = useState({ white: 0, black: 0 });
-  const [lastMove, setLastMove]         = useState(null);
-  const [playerColour, setPlayerColour] = useState("white");
-  const [, forceUpdate]                 = useState(0);
-  const [gameStatus, setGameStatus]     = useState("playing");
-  const [result, setResult]             = useState(null);
-  const [moveHistory, setMoveHistory]   = useState([]);
-  const [opponent, setOpponent]         = useState({});
-  const [me, setMe]                     = useState({});
-  // Draw offer state: null (none), "sent" (I offered, waiting), "received" (opponent offered)
-  const [drawOffer, setDrawOffer]       = useState(null);
-  const moveListRef                     = useRef(null);
-  const preGameRatingRef                = useRef(null);
+const REASON_LABELS = {
+  checkmate: "By checkmate",
+  resign: "By resignation",
+  disconnect: "Opponent disconnected",
+  draw: "By agreement",
+  draw_agreement: "By agreement",
+  stalemate: "By stalemate",
+  repetition: "Threefold repetition",
+  insufficient: "Insufficient material",
+  "fifty-move": "Fifty-move rule",
+  timeout: "On time",
+};
 
-  const gameInfo = JSON.parse(localStorage.getItem("gameInfo") || "{}");
-  const user     = JSON.parse(localStorage.getItem("user")     || "{}");
+export default function Game() {
+  const { gameId } = useParams();
+  const navigate = useNavigate();
+
+  const [chess] = useState(() => new Chess());
+  const [, forceUpdate] = useState(0);
+
+  const initialGameInfo = useMemo(() => {
+    try {
+      const parsed = JSON.parse(localStorage.getItem("gameInfo") || "{}");
+      return parsed.gameId === gameId ? parsed : {};
+    } catch {
+      return {};
+    }
+  }, [gameId]);
+
+  const user = useMemo(() => {
+    try {
+      return JSON.parse(localStorage.getItem("user") || "{}");
+    } catch {
+      return {};
+    }
+  }, []);
+
+  const [format, setFormat] = useState(initialGameInfo.format || "rapid");
+  const [timeControl, setTimeControl] = useState(initialGameInfo.timeControl || 600000);
+  const [playerColour, setPlayerColour] = useState(initialGameInfo.color || "white");
+  const [flipped, setFlipped] = useState(false);
+  const [timers, setTimers] = useState({
+    white: initialGameInfo.timeControl || 600000,
+    black: initialGameInfo.timeControl || 600000,
+  });
+  const [lastMove, setLastMove] = useState(null);
+  const [gameStatus, setGameStatus] = useState("playing");
+  const [result, setResult] = useState(null);
+  const [moveHistory, setMoveHistory] = useState([]);
+  const [opponent, setOpponent] = useState(initialGameInfo.opponent || {});
+  const [me, setMe] = useState({ username: user.username, rating: user[`${initialGameInfo.format || "rapid"}_rating`] ?? 800 });
+  const [drawOffer, setDrawOffer] = useState(null); // null | "sent" | "received"
+  const [rematchState, setRematchState] = useState(null); // null | "sent" | "received" | "declined"
+  const [opponentDisconnected, setOpponentDisconnected] = useState(null); // null | seconds
+  const [confirmResignOpen, setConfirmResignOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+
+  const moveListRef = useRef(null);
+  const preGameRatingRef = useRef(null);
+  const playerColourRef = useRef(playerColour);
+  const formatRef = useRef(format);
+  const userRef = useRef(user);
 
   useEffect(() => {
-    const colour      = gameInfo.color       || "white";
-    const timeControl = gameInfo.timeControl || 600000;
-    const format      = gameInfo.format      || "rapid";
+    playerColourRef.current = playerColour;
+  }, [playerColour]);
 
-    setPlayerColour(colour);
-    setOpponent(gameInfo.opponent || {});
-    setTimers({ white: timeControl, black: timeControl });
+  useEffect(() => {
+    formatRef.current = format;
+  }, [format]);
 
+  useEffect(() => {
     const token = localStorage.getItem("token");
-    fetch(`${import.meta.env.VITE_API_URL}/api/users/me`, { headers: { Authorization: `Bearer ${token}` } })
-      .then((r) => { if (!r.ok) throw new Error(); return r.json(); })
+    if (!token) {
+      navigate("/");
+      return;
+    }
+
+    fetch(`${getApiUrl()}/api/users/me`, {
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject()))
       .then((data) => {
-        const freshRating = data[`${format}_rating`] ?? 800;
+        const fmt = formatRef.current;
+        const freshRating = data[`${fmt}_rating`] ?? 800;
         const stored = JSON.parse(localStorage.getItem("user") || "{}");
-        stored[`${format}_rating`] = freshRating;
+        stored[`${fmt}_rating`] = freshRating;
         localStorage.setItem("user", JSON.stringify(stored));
         preGameRatingRef.current = freshRating;
         setMe({ username: data.username, rating: freshRating });
       })
       .catch(() => {
-        const fallbackRating = user[`${format}_rating`] ?? 800;
-        preGameRatingRef.current = fallbackRating;
-        setMe({ username: user.username, rating: fallbackRating });
+        const fmt = formatRef.current;
+        const fallback = userRef.current[`${fmt}_rating`] ?? 800;
+        preGameRatingRef.current = fallback;
+        setMe({ username: userRef.current.username, rating: fallback });
       });
 
     const socket = connectSocket();
+    if (!socket) return;
 
-    socket.on("timerUpdate", ({ white, black }) => setTimers({ white, black }));
+    const requestJoin = () => {
+      socket.emit("joinGame", { gameId });
+    };
 
-    socket.on("moveMade", ({ from, to, board, moveHistory: mh }) => {
+    if (socket.connected) requestJoin();
+
+    const onGameState = (state) => {
+      if (state.gameId !== gameId) return;
+      if (state.board) chess.load(state.board);
+      setPlayerColour(state.color);
+      playerColourRef.current = state.color;
+      setFormat(state.format || "rapid");
+      setTimeControl(state.timeControl || 600000);
+      setOpponent(state.opponent || {});
+      if (state.me) {
+        setMe(state.me);
+        if (preGameRatingRef.current == null) preGameRatingRef.current = state.me.rating;
+      }
+      if (state.timers) setTimers(state.timers);
+      if (state.moveHistory) setMoveHistory(state.moveHistory);
+      if (state.lastMove) setLastMove(state.lastMove);
+
+      if (state.status === "over") {
+        setGameStatus("over");
+        setResult({ winner: state.winner, reason: state.result });
+      } else {
+        setGameStatus("playing");
+        if (state.drawOffer) {
+          setDrawOffer(state.drawOffer === state.color ? "sent" : "received");
+        }
+        setOpponentDisconnected(state.opponentDisconnected ? 15 : null);
+      }
+      forceUpdate((n) => n + 1);
+    };
+
+    const onGameNotFound = () => {
+      showToast("Game session not found or already closed.", "error");
+      navigate("/home");
+    };
+
+    const onTimerUpdate = ({ white, black }) => {
+      setTimers({ white, black });
+    };
+
+    const onMoveMade = ({ from, to, board, moveHistory: mh }) => {
       chess.load(board);
       setLastMove({ from, to });
       setMoveHistory(mh || []);
@@ -75,44 +186,50 @@ export default function Game() {
         isCapture: lastSan.includes("x"),
       });
       forceUpdate((n) => n + 1);
-    });
+    };
 
-socket.on("gameOver", ({ status, winner }) => {
-  setGameStatus("over");
-  setResult({ winner, reason: status });
-  setDrawOffer(null);
-  if (winner === colour) {
-    playSound("win");
-  } else if (winner !== "draw") {
-    playSound("loss");
-  }
-});
-
-    // Opponent has offered a draw — show accept/decline prompt
-    socket.on("drawOffered", () => setDrawOffer("received"));
-
-    // Server confirmed my offer went through — show "waiting" state
-    socket.on("drawOfferSent", () => setDrawOffer("sent"));
-
-    // Server refused to send my offer (already pending, or I must move first)
-    socket.on("drawOfferRejected", () => setDrawOffer(null));
-
-    // Opponent declined my offer (or I declined theirs) — reset for both
-    socket.on("drawDeclined", () => {
-      setDrawOffer((prev) => {
-        if (prev === "sent") {
-          playSound("drawDeclined");
-        }
-    return null;
-  });
-});
-
-    socket.on("opponentLeft", () => {
+    const onGameOver = ({ status, winner }) => {
       setGameStatus("over");
-      setResult({ winner: colour, reason: "disconnect" });
-    });
+      setResult((prev) => ({ ...(prev || {}), winner, reason: status }));
+      setDrawOffer(null);
+      setOpponentDisconnected(null);
+      if (winner === playerColourRef.current) {
+        playSound("win");
+      } else if (winner !== "draw") {
+        playSound("loss");
+      }
+    };
 
-    socket.on("ratingUpdate", ({ newRating, format: fmt }) => {
+    const onDrawOffered = () => setDrawOffer("received");
+    const onDrawOfferSent = () => setDrawOffer("sent");
+    const onDrawOfferRejected = ({ message }) => {
+      setDrawOffer(null);
+      if (message) showToast(message, "info");
+    };
+    const onDrawDeclined = () => {
+      setDrawOffer((prev) => {
+        if (prev === "sent") playSound("drawDeclined");
+        return null;
+      });
+    };
+
+    const onOpponentDisconnected = ({ graceSeconds }) => {
+      setOpponentDisconnected(graceSeconds || 15);
+    };
+    const onOpponentReconnected = () => {
+      setOpponentDisconnected((prev) => {
+        if (prev !== null) showToast("Opponent reconnected", "success");
+        return null;
+      });
+    };
+    const onOpponentLeft = () => {
+      setOpponentDisconnected(null);
+      setGameStatus("over");
+      setResult((prev) => ({ ...(prev || {}), winner: playerColourRef.current, reason: "disconnect" }));
+      playSound("win");
+    };
+
+    const onRatingUpdate = ({ newRating, format: fmt }) => {
       setMe((prev) => {
         const stored = JSON.parse(localStorage.getItem("user") || "{}");
         stored[`${fmt}_rating`] = newRating;
@@ -122,475 +239,477 @@ socket.on("gameOver", ({ status, winner }) => {
       setResult((prev) =>
         prev ? { ...prev, newRating, oldRating: preGameRatingRef.current } : prev
       );
-    });
+    };
+
+    const onRematchOffered = () => setRematchState("received");
+    const onRematchSent = () => setRematchState("sent");
+    const onRematchDeclined = () => {
+      setRematchState("declined");
+      showToast("Opponent declined the rematch.", "info");
+    };
+    const onRematchFailed = ({ message }) => {
+      setRematchState(null);
+      showToast(message || "Rematch unavailable.", "error");
+    };
+
+    const onError = ({ message }) => {
+      if (message) showToast(message, "error");
+    };
+
+    socket.on("connect", requestJoin);
+    socket.on("gameState", onGameState);
+    socket.on("gameNotFound", onGameNotFound);
+    socket.on("timerUpdate", onTimerUpdate);
+    socket.on("moveMade", onMoveMade);
+    socket.on("gameOver", onGameOver);
+    socket.on("drawOffered", onDrawOffered);
+    socket.on("drawOfferSent", onDrawOfferSent);
+    socket.on("drawOfferRejected", onDrawOfferRejected);
+    socket.on("drawDeclined", onDrawDeclined);
+    socket.on("opponentDisconnected", onOpponentDisconnected);
+    socket.on("opponentReconnected", onOpponentReconnected);
+    socket.on("opponentLeft", onOpponentLeft);
+    socket.on("ratingUpdate", onRatingUpdate);
+    socket.on("rematchOffered", onRematchOffered);
+    socket.on("rematchSent", onRematchSent);
+    socket.on("rematchDeclined", onRematchDeclined);
+    socket.on("rematchFailed", onRematchFailed);
+    socket.on("error", onError);
 
     return () => {
-      socket.off("timerUpdate");
-      socket.off("moveMade");
-      socket.off("gameOver");
-      socket.off("opponentLeft");
-      socket.off("ratingUpdate");
-      socket.off("drawOffered");
-      socket.off("drawOfferSent");
-      socket.off("drawOfferRejected");
-      socket.off("drawDeclined");
+      socket.off("connect", requestJoin);
+      socket.off("gameState", onGameState);
+      socket.off("gameNotFound", onGameNotFound);
+      socket.off("timerUpdate", onTimerUpdate);
+      socket.off("moveMade", onMoveMade);
+      socket.off("gameOver", onGameOver);
+      socket.off("drawOffered", onDrawOffered);
+      socket.off("drawOfferSent", onDrawOfferSent);
+      socket.off("drawOfferRejected", onDrawOfferRejected);
+      socket.off("drawDeclined", onDrawDeclined);
+      socket.off("opponentDisconnected", onOpponentDisconnected);
+      socket.off("opponentReconnected", onOpponentReconnected);
+      socket.off("opponentLeft", onOpponentLeft);
+      socket.off("ratingUpdate", onRatingUpdate);
+      socket.off("rematchOffered", onRematchOffered);
+      socket.off("rematchSent", onRematchSent);
+      socket.off("rematchDeclined", onRematchDeclined);
+      socket.off("rematchFailed", onRematchFailed);
+      socket.off("error", onError);
     };
-  }, []);
+  }, [gameId, chess, navigate]);
 
   useEffect(() => {
-    if (moveListRef.current)
+    if (moveListRef.current) {
       moveListRef.current.scrollTop = moveListRef.current.scrollHeight;
+    }
   }, [moveHistory]);
 
-  const handleMove   = (from, to, promotion) => connectSocket().emit("makeMove", { gameId, from, to, promotion });
-  const handleResign = () => {
-    connectSocket().emit("resign", { gameId });
-    setGameStatus("over");
-    setResult({ winner: playerColour === "white" ? "black" : "white", reason: "resign" });
+  const handleMove = (from, to, promotion) => {
+    connectSocket()?.emit("makeMove", { gameId, from, to, promotion });
   };
-  const handleBackToLobby = () => navigate("/home");
 
-  const handleOfferDraw   = () => connectSocket().emit("offerDraw", { gameId });
-  const handleAcceptDraw  = () => connectSocket().emit("respondDraw", { gameId, accept: true });
+  const handleResignConfirm = () => {
+    setConfirmResignOpen(false);
+    connectSocket()?.emit("resign", { gameId });
+    setGameStatus("over");
+    setResult({
+      winner: playerColour === "white" ? "black" : "white",
+      reason: "resign",
+    });
+  };
+
+  const handleOfferDraw = () => connectSocket()?.emit("offerDraw", { gameId });
+  const handleAcceptDraw = () => connectSocket()?.emit("respondDraw", { gameId, accept: true });
   const handleDeclineDraw = () => {
-    connectSocket().emit("respondDraw", { gameId, accept: false });
+    connectSocket()?.emit("respondDraw", { gameId, accept: false });
     setDrawOffer(null);
   };
 
+  const handleOfferRematch = () => connectSocket()?.emit("offerRematch", { gameId });
+  const handleRespondRematch = (accept) => {
+    connectSocket()?.emit("respondRematch", { gameId, accept });
+    if (!accept) setRematchState(null);
+  };
+
   const pairedMoves = [];
-  for (let i = 0; i < moveHistory.length; i += 2)
+  for (let i = 0; i < moveHistory.length; i += 2) {
     pairedMoves.push([moveHistory[i], moveHistory[i + 1] ?? ""]);
+  }
 
   const opponentColour = playerColour === "white" ? "black" : "white";
-  const ratingDelta = result?.newRating != null && result?.oldRating != null
-    ? result.newRating - result.oldRating : null;
+  const viewOrientation = flipped ? opponentColour : playerColour;
+  const topColour = viewOrientation === "white" ? "black" : "white";
+  const bottomColour = viewOrientation;
 
-  const myTurn = gameStatus === "playing" && chess.turn() === (playerColour === "white" ? "w" : "b");
-  const opTurn = gameStatus === "playing" && chess.turn() === (opponentColour === "white" ? "w" : "b");
+  const topPlayer =
+    topColour === playerColour
+      ? { username: me.username || user.username || "You", rating: me.rating ?? 800, isMe: true }
+      : { username: opponent.username || "Opponent", rating: opponent.rating ?? 800, isMe: false };
+
+  const bottomPlayer =
+    bottomColour === playerColour
+      ? { username: me.username || user.username || "You", rating: me.rating ?? 800, isMe: true }
+      : { username: opponent.username || "Opponent", rating: opponent.rating ?? 800, isMe: false };
+
+  const currentTurnColour = chess.turn() === "w" ? "white" : "black";
+  const topActive = gameStatus === "playing" && currentTurnColour === topColour;
+  const bottomActive = gameStatus === "playing" && currentTurnColour === bottomColour;
+
+  const material = computeMaterialAndCaptures(chess);
+  const capturesFor = (colour) =>
+    colour === "white"
+      ? { pieces: material.capturedByWhite, adv: material.whiteAdvantage, capturedColor: "black" }
+      : { pieces: material.capturedByBlack, adv: material.blackAdvantage, capturedColor: "white" };
+
+  const topCaps = capturesFor(topColour);
+  const bottomCaps = capturesFor(bottomColour);
+
+  const ratingDelta =
+    result?.newRating != null && result?.oldRating != null
+      ? result.newRating - result.oldRating
+      : null;
 
   return (
-    <div style={s.root}>
-      <GlobalStyles />
+    <div className="min-h-screen bg-transparent text-[#F3EBDD] flex flex-col">
+      {/* Compact Match Top Bar */}
+      <header className="h-14 cm-glass-nav px-4 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={() => navigate("/home")}
+          className="cm-btn px-3 py-1.5 rounded-lg cm-glass-inset text-xs font-semibold text-[#F3EBDD] hover:border-[#F3EBDD]/25 flex items-center gap-1.5 cursor-pointer"
+        >
+          <IconArrowLeft size={14} /> Home
+        </button>
 
-      {/* ── RESULT POPUP ── */}
-      {result && (
-        <div style={s.overlay}>
-          <div style={s.popup} className="popup-el">
-            <div style={{
-              ...s.popupGlow,
-              background: result.winner === playerColour
-                ? "radial-gradient(circle, rgba(129,182,76,0.2) 0%, transparent 70%)"
-                : result.winner === "draw"
-                ? "radial-gradient(circle, rgba(196,163,90,0.2) 0%, transparent 70%)"
-                : "radial-gradient(circle, rgba(200,60,60,0.15) 0%, transparent 70%)",
-            }} />
-
-            <div style={s.popupIcon}>
-              {result.winner === playerColour ? "🏆" : result.winner === "draw" ? "🤝" : "💀"}
-            </div>
-
-            <h2 style={{
-              ...s.popupTitle,
-              color: result.winner === playerColour ? "#81b64c"
-                : result.winner === "draw" ? "#c4a35a" : "#e05555",
-            }}>
-              {result.winner === "draw" ? "Draw!" : result.winner === playerColour ? "You Win!" : "You Lose!"}
-            </h2>
-
-            <p style={s.popupReason}>
-              {result.reason === "checkmate"  && "By checkmate"}
-              {result.reason === "resign"     && "By resignation"}
-              {result.reason === "disconnect" && "Opponent disconnected"}
-              {result.reason === "draw"       && "By agreement"}
-              {result.reason === "stalemate"  && "By stalemate"}
-              {result.reason === "timeout"    && "On time"}
-            </p>
-
-            {result.newRating != null && (
-              <div style={s.ratingPill}>
-                <span style={s.ratingPillLabel}>Rating</span>
-                <span style={s.ratingPillValue}>{result.newRating}</span>
-                {ratingDelta !== null && (
-                  <span style={{ ...s.ratingDelta, color: ratingDelta >= 0 ? "#81b64c" : "#e05555" }}>
-                    {ratingDelta >= 0 ? "▲" : "▼"} {Math.abs(ratingDelta)}
-                  </span>
-                )}
-              </div>
-            )}
-
-            <button onClick={handleBackToLobby} style={s.popupBtn}>
-              ← Back to Home
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── MAIN LAYOUT ── */}
-      <div style={s.layout} className="layout-el">
-
-        {/* ── LEFT: BOARD + PLAYERS ── */}
-        <div style={s.boardCol} className="board-col-el">
-
-          {/* Opponent */}
-          <div style={{ ...s.playerBar, ...(opTurn ? s.playerBarActive : {}) }}>
-            <div style={{ ...s.colorDot, background: opponentColour === "white" ? "#f0e6d3" : "#2c1a0e", border: opponentColour === "white" ? "2px solid #8a7055" : "2px solid #c4a35a" }} />
-            <div style={s.playerInfo}>
-              <div style={s.playerName}>{opponent.username ?? "Opponent"}</div>
-              <div style={s.playerRating}>{opponent.rating ?? 800}</div>
-            </div>
-            <div style={{ ...s.timerBox, ...(opTurn ? s.timerActive : {}) }}>
-              {formatTime(timers[opponentColour])}
-            </div>
-          </div>
-
-          {/* Board — capped at 520px, but always fluid down to the container's real width */}
-          <div style={s.boardWrap}>
-            <Board
-              chess={chess}
-              playerColour={playerColour}
-              onMove={handleMove}
-              lastMove={lastMove}
-              engineThinking={gameStatus !== "playing"}
-              size={520}
-            />
-          </div>
-
-          {/* Me */}
-          <div style={{ ...s.playerBar, ...(myTurn ? s.playerBarActive : {}) }}>
-            <div style={{ ...s.colorDot, background: playerColour === "white" ? "#f0e6d3" : "#2c1a0e", border: playerColour === "white" ? "2px solid #8a7055" : "2px solid #c4a35a" }} />
-            <div style={s.playerInfo}>
-              <div style={s.playerName}>{me.username ?? user.username ?? "You"}</div>
-              <div style={s.playerRating}>{me.rating ?? 800}</div>
-            </div>
-            <div style={{ ...s.timerBox, ...(myTurn ? s.timerActive : {}) }}>
-              {formatTime(timers[playerColour])}
-            </div>
-          </div>
+        <div className="flex items-center gap-2 text-xs">
+          <span className="px-2.5 py-1 rounded-md cm-glass-inset border-[#C5A46D]/45 text-[#C5A46D] font-bold capitalize">
+            {format}
+          </span>
+          <span className="font-mono-num text-[#B8AD9D] font-semibold">
+            {Math.round(timeControl / 60000)} min
+          </span>
         </div>
 
-        {/* ── RIGHT PANEL ── */}
-        <div style={s.sideCol} className="side-col-el">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setFlipped((f) => !f)}
+            title="Flip board"
+            aria-label="Flip board"
+            className="cm-btn w-9 h-9 rounded-lg cm-glass-inset text-[#B8AD9D] hover:text-[#F3EBDD] hover:border-[#F3EBDD]/25 flex items-center justify-center cursor-pointer"
+          >
+            <IconFlip size={15} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSettingsOpen(true)}
+            title="Sound settings"
+            aria-label="Sound settings"
+            className="cm-btn w-9 h-9 rounded-lg cm-glass-inset text-[#B8AD9D] hover:text-[#F3EBDD] hover:border-[#F3EBDD]/25 flex items-center justify-center cursor-pointer"
+          >
+            <IconSettings size={15} />
+          </button>
+        </div>
+      </header>
 
-          {/* Game info header */}
-          <div style={s.sideHeader}>
-            <span style={s.sideHeaderIcon}>♟</span>
-            <div>
-              <div style={s.sideHeaderTitle}>
-                {gameInfo.format?.charAt(0).toUpperCase() + gameInfo.format?.slice(1) ?? "Game"}
-              </div>
-              <div style={s.sideHeaderSub}>
-                {Math.round((gameInfo.timeControl || 600000) / 60000)} min
-              </div>
+      {/* Main Arena */}
+      <main className="cm-page-enter flex-1 w-full max-w-5xl mx-auto px-3 sm:px-6 py-4 sm:py-5 flex flex-col md:flex-row items-center md:items-start justify-center gap-5">
+        {/* Left: Board Column */}
+        <div className="w-full max-w-[490px] lg:max-w-[520px] flex flex-col gap-2">
+          {opponentDisconnected !== null && gameStatus === "playing" && (
+            <div className="px-3.5 py-2 rounded-xl cm-glass-card border-[#C5A46D]/45 text-[#F3EBDD] text-xs font-medium text-center">
+              Opponent disconnected — waiting up to {opponentDisconnected}s for reconnection…
             </div>
-            <div style={{
-              ...s.turnIndicator,
-              background: chess.turn() === "w" ? "#f0e6d3" : "#2c1a0e",
-              border: chess.turn() === "w" ? "2px solid #8a7055" : "2px solid #c4a35a",
-              boxShadow: gameStatus === "playing" ? "0 0 8px rgba(196,163,90,0.4)" : "none",
-            }} />
-          </div>
+          )}
 
-          {/* Move history */}
-          <div style={s.sideCard} className="side-card-el">
-            <div style={s.sideCardTitle}>
-              <span>Move History</span>
-              <span style={s.movesCount}>{moveHistory.length}</span>
-            </div>
-            <div style={s.moveList} className="move-list-el" ref={moveListRef}>
-              {pairedMoves.length === 0 && (
-                <p style={s.noMoves}>Waiting for first move…</p>
-              )}
-              {pairedMoves.map(([white, black], i) => (
-                <div key={i} style={{ ...s.moveRow, background: i % 2 === 0 ? "rgba(0,0,0,0.15)" : "transparent" }}>
-                  <span style={s.moveNum}>{i + 1}</span>
-                  <span style={s.moveWhite}>{white}</span>
-                  <span style={s.moveBlack}>{black}</span>
+          {/* Top Player Bar */}
+          <PlayerBar
+            player={topPlayer}
+            colour={topColour}
+            timeMs={timers[topColour]}
+            active={topActive}
+            captures={topCaps}
+          />
+
+          {/* Chessboard */}
+          <Board
+            chess={chess}
+            playerColour={playerColour}
+            orientation={viewOrientation}
+            onMove={handleMove}
+            lastMove={lastMove}
+            readOnly={gameStatus !== "playing"}
+            size={520}
+          />
+
+          {/* Bottom Player Bar */}
+          <PlayerBar
+            player={bottomPlayer}
+            colour={bottomColour}
+            timeMs={timers[bottomColour]}
+            active={bottomActive}
+            captures={bottomCaps}
+          />
+        </div>
+
+        {/* Right: Sidebar */}
+        <aside className="layout-isolated w-full max-w-[490px] md:w-64 lg:w-72 shrink-0 flex flex-col gap-3">
+          {/* Status / Result Card */}
+          {result && (
+            <div className="rounded-2xl cm-glass-primary p-5 text-center space-y-3 animate-[fadeUp_0.25s_cubic-bezier(0.22,1,0.36,1)_both]">
+              <div
+                className={`w-12 h-12 rounded-xl flex items-center justify-center mx-auto border ${
+                  result.winner === playerColour
+                    ? "bg-[#84966A]/20 border-[#84966A]/50 text-[#A6B58A]"
+                    : result.winner === "draw"
+                    ? "bg-[#C5A46D]/18 border-[#C5A46D]/45 text-[#C5A46D]"
+                    : "bg-[#C95B53]/16 border-[#C95B53]/45 text-[#E8968F]"
+                }`}
+              >
+                <IconTrophy size={22} />
+              </div>
+
+              <div>
+                <h2
+                  className={`font-editorial text-2xl font-bold ${
+                    result.winner === playerColour
+                      ? "text-[#A6B58A]"
+                      : result.winner === "draw"
+                      ? "text-[#C5A46D]"
+                      : "text-[#E8968F]"
+                  }`}
+                >
+                  {result.winner === "draw"
+                    ? "Draw Game"
+                    : result.winner === playerColour
+                    ? "Victory!"
+                    : "Defeat"}
+                </h2>
+                <p className="text-xs text-[#B8AD9D] mt-0.5">
+                  {REASON_LABELS[result.reason] || "Game completed"}
+                </p>
+              </div>
+
+              {result.newRating != null && (
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full cm-glass-inset text-xs">
+                  <span className="text-[#B8AD9D]">Rating</span>
+                  <span className="font-mono-num font-bold text-[#F3EBDD]">{result.newRating}</span>
+                  {ratingDelta !== null && (
+                    <span
+                      className={`font-mono-num font-bold ${
+                        ratingDelta >= 0 ? "text-[#A6B58A]" : "text-[#E8968F]"
+                      }`}
+                    >
+                      {ratingDelta >= 0 ? `+${ratingDelta}` : ratingDelta}
+                    </span>
+                  )}
                 </div>
-              ))}
+              )}
+
+              {/* Rematch Offer Received */}
+              {rematchState === "received" && (
+                <div className="p-3 rounded-xl bg-[#84966A]/15 border border-[#84966A]/45 space-y-2">
+                  <p className="text-xs font-semibold text-[#F3EBDD]">Opponent wants a rematch!</p>
+                  <div className="flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleRespondRematch(true)}
+                      className="cm-btn flex-1 py-2 rounded-lg bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs cursor-pointer"
+                    >
+                      Accept
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleRespondRematch(false)}
+                      className="cm-btn flex-1 py-2 rounded-lg cm-glass-inset text-[#F3EBDD] font-semibold text-xs cursor-pointer"
+                    >
+                      Decline
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 gap-2 pt-1">
+                {rematchState !== "received" && (
+                  <button
+                    type="button"
+                    disabled={rematchState === "sent" || rematchState === "declined"}
+                    onClick={handleOfferRematch}
+                    className="cm-btn py-2.5 px-3 rounded-xl bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
+                  >
+                    <IconSwords size={14} />
+                    {rematchState === "sent"
+                      ? "Sent…"
+                      : rematchState === "declined"
+                      ? "Declined"
+                      : "Rematch"}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => navigate(`/analysis/${gameId}`)}
+                  className="cm-btn py-2.5 px-3 rounded-xl cm-glass-inset hover:border-[#F3EBDD]/25 text-[#F3EBDD] font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <IconHistory size={14} /> Analysis
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => navigate("/home")}
+                className="w-full py-2 rounded-xl text-xs font-semibold text-[#B8AD9D] hover:text-[#F3EBDD] transition-colors cursor-pointer"
+              >
+                ← Back to Home
+              </button>
+            </div>
+          )}
+
+          {/* Move History Card */}
+          <div className="rounded-2xl cm-glass-primary p-4 flex flex-col gap-3">
+            <div className="flex items-center justify-between">
+              <span className="font-heading text-[11px] font-bold uppercase tracking-wider text-[#B8AD9D]">
+                Moves
+              </span>
+              <span className="font-mono-num text-xs font-semibold text-[#B8AD9D]">
+                {moveHistory.length} ply
+              </span>
+            </div>
+
+            <div
+              ref={moveListRef}
+              className="max-h-60 lg:max-h-80 overflow-y-auto space-y-1 pr-1"
+            >
+              {pairedMoves.length === 0 ? (
+                <p className="text-xs text-[#B8AD9D] text-center py-8 italic">
+                  Waiting for White's first move…
+                </p>
+              ) : (
+                pairedMoves.map(([w, b], i) => (
+                  <div
+                    key={i}
+                    className={`grid grid-cols-[28px_1fr_1fr] gap-2 px-2.5 py-1.5 rounded-lg text-xs font-mono-num ${
+                      i % 2 === 0 ? "bg-[#241D17]/45" : ""
+                    }`}
+                  >
+                    <span className="text-[#B8AD9D] font-semibold">{i + 1}.</span>
+                    <span className="text-[#F3EBDD] font-semibold">{w}</span>
+                    <span className="text-[#F3EBDD]/85">{b}</span>
+                  </div>
+                ))
+              )}
             </div>
           </div>
 
-          {/* Incoming draw offer */}
+          {/* Incoming Draw Offer */}
           {gameStatus === "playing" && drawOffer === "received" && (
-            <div style={s.drawPrompt}>
-              <span style={s.drawPromptText}>Opponent offers a draw</span>
-              <div style={s.drawPromptBtns}>
-                <button onClick={handleAcceptDraw} style={s.drawAcceptBtn}>Accept</button>
-                <button onClick={handleDeclineDraw} style={s.drawDeclineBtn}>Decline</button>
+            <div className="rounded-2xl cm-glass-card border-[#C5A46D]/45 p-4 space-y-2.5">
+              <p className="text-xs font-semibold text-[#F3EBDD] text-center">
+                Opponent offers a draw
+              </p>
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  onClick={handleAcceptDraw}
+                  className="cm-btn flex-1 py-2 rounded-xl bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs cursor-pointer"
+                >
+                  Accept
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDeclineDraw}
+                  className="cm-btn flex-1 py-2 rounded-xl bg-[#C95B53]/16 border border-[#C95B53]/40 text-[#E8968F] font-semibold text-xs cursor-pointer"
+                >
+                  Decline
+                </button>
               </div>
             </div>
           )}
 
-          {/* Actions */}
+          {/* Action Buttons */}
           {gameStatus === "playing" && (
-            <div style={s.actionRow}>
+            <div className="grid grid-cols-2 gap-2.5">
               <button
+                type="button"
                 onClick={handleOfferDraw}
                 disabled={drawOffer === "sent" || drawOffer === "received"}
-                style={{
-                  ...s.drawBtn,
-                  ...(drawOffer === "sent" ? s.drawBtnDisabled : {}),
-                }}
+                className="cm-btn py-2.5 px-3 rounded-xl cm-glass-card hover:border-[#F3EBDD]/25 text-[#F3EBDD] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
               >
-                {drawOffer === "sent" ? "Draw Offer Sent…" : "½ Offer Draw"}
+                <IconDraw size={15} />
+                <span>{drawOffer === "sent" ? "Draw Sent…" : "Offer Draw"}</span>
               </button>
-              <button onClick={handleResign} style={s.resignBtn}>
-                ⚑ Resign
+              <button
+                type="button"
+                onClick={() => setConfirmResignOpen(true)}
+                className="cm-btn py-2.5 px-3 rounded-xl bg-[#C95B53]/14 border border-[#C95B53]/38 hover:bg-[#C95B53]/22 text-[#E8968F] text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <IconFlag size={15} />
+                <span>Resign</span>
               </button>
             </div>
           )}
-          {gameStatus === "over" && (
-            <button onClick={handleBackToLobby} style={s.lobbyBtn}>
-              ← Back to Home
-            </button>
-          )}
-        </div>
-      </div>
+        </aside>
+      </main>
+
+      <ConfirmModal
+        isOpen={confirmResignOpen}
+        title="Resign Match?"
+        message="Are you sure you want to resign? This will count as a loss and update your ELO rating."
+        confirmText="Resign"
+        cancelText="Keep Playing"
+        isDanger={true}
+        onConfirm={handleResignConfirm}
+        onCancel={() => setConfirmResignOpen(false)}
+      />
+
+      <SettingsModal isOpen={settingsOpen} onClose={() => setSettingsOpen(false)} />
     </div>
   );
 }
 
-const s = {
-  root: {
-    minHeight: "100vh",
-    background: "#1a0e07",
-    display: "flex", alignItems: "center", justifyContent: "center",
-    fontFamily: "'DM Sans', sans-serif",
-    padding: "24px",
-    boxSizing: "border-box",
-    overflowX: "hidden",
-  },
-  layout: { display: "flex", gap: "20px", alignItems: "flex-start", width: "100%", maxWidth: "800px", justifyContent: "center" },
+function PlayerBar({ player, colour, timeMs, active, captures }) {
+  const isLowTime = active && timeMs > 0 && timeMs < 15000;
 
-  // BOARD COLUMN
-  boardCol: { display: "flex", flexDirection: "column", gap: "8px", width: "100%", maxWidth: "520px", minWidth: 0 },
-  boardWrap: { width: "100%" },
+  return (
+    <div
+      className={`flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl ${
+        active ? "cm-glass-player-active" : "cm-glass-player"
+      }`}
+    >
+      <div className="flex items-center gap-3 min-w-0">
+        <div
+          className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm font-bold border shrink-0 ${
+            colour === "white"
+              ? "bg-[#F3EBDD] text-[#241D17] border-[#C5A46D]/65"
+              : "bg-[#241D17]/90 text-[#F3EBDD] border-[#F3EBDD]/20"
+          }`}
+        >
+          {colour === "white" ? "♔" : "♚"}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <span className="font-heading text-sm font-bold text-[#F3EBDD] truncate">{player.username}</span>
+            <span className="font-mono-num text-[11px] text-[#C5A46D]">({player.rating})</span>
+          </div>
+          <CapturedPieces
+            pieces={captures.pieces}
+            capturedColor={captures.capturedColor}
+            advantage={captures.adv}
+          />
+        </div>
+      </div>
 
-  playerBar: {
-    display: "flex", alignItems: "center", gap: "12px",
-    background: "rgba(44,26,14,0.9)",
-    border: "1px solid rgba(196,163,90,0.12)",
-    borderRadius: "6px", padding: "10px 14px",
-    transition: "border-color 0.2s, box-shadow 0.2s",
-  },
-  playerBarActive: {
-    borderColor: "rgba(196,163,90,0.35)",
-    boxShadow: "0 0 0 1px rgba(196,163,90,0.1), 0 4px 20px rgba(0,0,0,0.3)",
-  },
-  colorDot: { width: "14px", height: "14px", borderRadius: "50%", flexShrink: 0 },
-  playerInfo: { flex: 1, minWidth: 0 },
-  playerName: { fontWeight: 600, color: "#f0e6d3", fontSize: "0.92rem", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
-  playerRating: { fontSize: "0.72rem", color: "#8a7055", marginTop: "1px" },
-
-  timerBox: {
-    background: "rgba(0,0,0,0.3)",
-    border: "1px solid rgba(196,163,90,0.15)",
-    borderRadius: "4px", padding: "7px 14px",
-    fontFamily: "'Playfair Display', serif",
-    fontSize: "1.25rem", fontWeight: 700,
-    color: "#c4a882", minWidth: "72px", textAlign: "center",
-    transition: "all 0.2s", flexShrink: 0,
-  },
-  timerActive: {
-    background: "rgba(196,163,90,0.12)",
-    borderColor: "#c4a35a", color: "#c4a35a",
-    boxShadow: "0 0 12px rgba(196,163,90,0.2)",
-  },
-
-  // SIDE COLUMN
-  sideCol: { width: "210px", flexShrink: 0, display: "flex", flexDirection: "column", gap: "10px" },
-
-  sideHeader: {
-    display: "flex", alignItems: "center", gap: "10px",
-    background: "rgba(44,26,14,0.9)",
-    border: "1px solid rgba(196,163,90,0.12)",
-    borderRadius: "6px", padding: "12px 14px",
-  },
-  sideHeaderIcon: { fontSize: "1.3rem", color: "#c4a35a" },
-  sideHeaderTitle: {
-    fontFamily: "'Playfair Display', serif",
-    fontSize: "0.95rem", fontWeight: 700,
-    color: "#f0e6d3", lineHeight: 1,
-  },
-  sideHeaderSub: { fontSize: "0.7rem", color: "#8a7055", marginTop: "2px" },
-  turnIndicator: {
-    width: "10px", height: "10px",
-    borderRadius: "50%", marginLeft: "auto", flexShrink: 0,
-    transition: "all 0.3s",
-  },
-
-  sideCard: {
-    background: "rgba(44,26,14,0.9)",
-    border: "1px solid rgba(196,163,90,0.12)",
-    borderRadius: "6px", padding: "14px",
-    display: "flex", flexDirection: "column", gap: "8px",
-    flex: 1,
-  },
-  sideCardTitle: {
-    display: "flex", justifyContent: "space-between", alignItems: "center",
-    fontSize: "0.72rem", fontWeight: 600,
-    color: "#8a7055", textTransform: "uppercase", letterSpacing: "0.1em",
-  },
-  movesCount: { color: "rgba(138,112,85,0.5)", fontWeight: 400 },
-
-  moveList: {
-    overflowY: "auto", maxHeight: "420px",
-    display: "flex", flexDirection: "column", gap: "2px",
-    scrollbarWidth: "thin",
-    scrollbarColor: "rgba(196,163,90,0.2) transparent",
-  },
-  noMoves: { color: "#4a2c18", fontSize: "0.82rem", textAlign: "center", marginTop: "20px", fontStyle: "italic" },
-  moveRow: {
-    display: "grid", gridTemplateColumns: "20px 1fr 1fr",
-    gap: "4px", fontSize: "0.83rem",
-    padding: "4px 6px", borderRadius: "3px",
-  },
-  moveNum: { color: "#4a2c18", fontWeight: 600, fontSize: "0.7rem", paddingTop: "1px" },
-  moveWhite: { color: "#c4a882", fontWeight: 500 },
-  moveBlack: { color: "#8a7055" },
-
-  actionRow: { display: "flex", flexDirection: "column", gap: "8px" },
-
-  resignBtn: {
-    width: "100%", padding: "11px",
-    background: "transparent",
-    border: "1px solid rgba(200,60,60,0.3)",
-    borderRadius: "4px", color: "#c05050",
-    fontSize: "0.88rem", cursor: "pointer",
-    fontWeight: 500, fontFamily: "'DM Sans', sans-serif",
-    transition: "all 0.2s",
-  },
-  drawBtn: {
-    width: "100%", padding: "11px",
-    background: "transparent",
-    border: "1px solid rgba(196,163,90,0.3)",
-    borderRadius: "4px", color: "#c4a35a",
-    fontSize: "0.88rem", cursor: "pointer",
-    fontWeight: 500, fontFamily: "'DM Sans', sans-serif",
-    transition: "all 0.2s",
-  },
-  drawBtnDisabled: {
-    opacity: 0.5, cursor: "default",
-  },
-  drawPrompt: {
-    background: "rgba(196,163,90,0.1)",
-    border: "1px solid rgba(196,163,90,0.3)",
-    borderRadius: "6px", padding: "12px 14px",
-    display: "flex", flexDirection: "column", gap: "8px",
-  },
-  drawPromptText: {
-    color: "#f0e6d3", fontSize: "0.85rem", fontWeight: 500,
-    textAlign: "center",
-  },
-  drawPromptBtns: { display: "flex", gap: "8px" },
-  drawAcceptBtn: {
-    flex: 1, padding: "9px",
-    background: "rgba(129,182,76,0.15)",
-    border: "1px solid rgba(129,182,76,0.4)",
-    borderRadius: "4px", color: "#81b64c",
-    fontSize: "0.82rem", fontWeight: 600, cursor: "pointer",
-    fontFamily: "'DM Sans', sans-serif",
-  },
-  drawDeclineBtn: {
-    flex: 1, padding: "9px",
-    background: "rgba(200,60,60,0.1)",
-    border: "1px solid rgba(200,60,60,0.3)",
-    borderRadius: "4px", color: "#c05050",
-    fontSize: "0.82rem", fontWeight: 600, cursor: "pointer",
-    fontFamily: "'DM Sans', sans-serif",
-  },
-  lobbyBtn: {
-    width: "100%", padding: "11px",
-    background: "rgba(129,182,76,0.12)",
-    border: "1px solid rgba(129,182,76,0.3)",
-    borderRadius: "4px", color: "#81b64c",
-    fontSize: "0.88rem", cursor: "pointer",
-    fontWeight: 600, fontFamily: "'DM Sans', sans-serif",
-    transition: "all 0.2s",
-  },
-
-  // POPUP
-  overlay: {
-    position: "fixed", inset: 0,
-    background: "rgba(0,0,0,0.75)",
-    backdropFilter: "blur(4px)",
-    display: "flex", alignItems: "center", justifyContent: "center",
-    zIndex: 100,
-    animation: "fadeIn 0.2s ease both",
-    padding: "16px",
-    boxSizing: "border-box",
-  },
-  popup: {
-    position: "relative",
-    background: "#2c1a0e",
-    border: "1px solid rgba(196,163,90,0.2)",
-    borderRadius: "10px", padding: "44px 40px",
-    textAlign: "center", minWidth: "300px", maxWidth: "100%",
-    display: "flex", flexDirection: "column",
-    alignItems: "center", gap: "14px",
-    boxShadow: "0 0 0 1px rgba(196,163,90,0.08), 0 32px 80px rgba(0,0,0,0.7)",
-    animation: "popIn 0.3s cubic-bezier(0.34,1.56,0.64,1) both",
-    overflow: "hidden",
-    boxSizing: "border-box",
-  },
-  popupGlow: { position: "absolute", inset: 0, pointerEvents: "none" },
-  popupIcon: { fontSize: "3.2rem", lineHeight: 1, position: "relative" },
-  popupTitle: {
-    fontFamily: "'Playfair Display', serif",
-    fontSize: "2rem", fontWeight: 700,
-    margin: 0, position: "relative",
-  },
-  popupReason: { color: "#8a7055", fontSize: "0.88rem", margin: 0, position: "relative", letterSpacing: "0.03em" },
-
-  ratingPill: {
-    display: "flex", alignItems: "center", gap: "8px",
-    background: "rgba(0,0,0,0.3)",
-    border: "1px solid rgba(196,163,90,0.15)",
-    borderRadius: "30px", padding: "8px 18px",
-    position: "relative",
-  },
-  ratingPillLabel: { fontSize: "0.72rem", color: "#8a7055", textTransform: "uppercase", letterSpacing: "0.08em" },
-  ratingPillValue: { fontFamily: "'Playfair Display', serif", fontSize: "1.2rem", fontWeight: 700, color: "#c4a35a" },
-  ratingDelta: { fontSize: "0.85rem", fontWeight: 700 },
-
-  popupBtn: {
-    marginTop: "4px", padding: "12px 36px",
-    background: "rgba(129,182,76,0.12)",
-    border: "1px solid rgba(129,182,76,0.35)",
-    borderRadius: "4px", color: "#81b64c",
-    fontSize: "0.92rem", fontWeight: 600,
-    cursor: "pointer", letterSpacing: "0.03em",
-    fontFamily: "'DM Sans', sans-serif",
-    position: "relative", transition: "all 0.2s",
-  },
-};
-
-const GlobalStyles = () => (
-  <style>{`
-    @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap');
-    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { overflow-x: hidden; }
-
-    @keyframes popIn  { from { opacity:0; transform:scale(0.9) translateY(16px); } to { opacity:1; transform:scale(1) translateY(0); } }
-    @keyframes fadeIn { from { opacity:0; } to { opacity:1; } }
-
-    button:not(:disabled):hover { filter: brightness(1.12); }
-
-    .move-list-el::-webkit-scrollbar { width: 5px; }
-    .move-list-el::-webkit-scrollbar-thumb { background: rgba(196,163,90,0.25); border-radius: 3px; }
-    .move-list-el::-webkit-scrollbar-track { background: transparent; }
-
-    /* Stack board above the side panel once there isn't room for both side by side */
-    @media (max-width: 780px) {
-      .layout-el { flex-direction: column !important; align-items: center !important; }
-      .board-col-el { max-width: 480px !important; }
-      .side-col-el { width: 100% !important; max-width: 480px !important; }
-      .side-card-el { flex: none !important; }
-      .move-list-el { max-height: 220px !important; }
-    }
-
-    @media (max-width: 480px) {
-      .popup-el { padding: 32px 22px !important; }
-    }
-  `}</style>
-);
+      <div
+        className={`font-mono-num text-xl sm:text-2xl font-bold px-4 py-1.5 rounded-lg border shrink-0 min-w-[88px] text-center tracking-tight ${
+          isLowTime
+            ? "bg-[#C95B53] border-[#E8968F]/50 text-[#F3EBDD] animate-pulse"
+            : active
+            ? "bg-[#5C6D47] border-[#84966A] text-[#F3EBDD]"
+            : "cm-glass-inset text-[#B8AD9D]"
+        }`}
+      >
+        {formatTime(timeMs)}
+      </div>
+    </div>
+  );
+}

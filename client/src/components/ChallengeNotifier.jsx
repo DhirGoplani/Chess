@@ -1,59 +1,66 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { connectSocket } from "../socket/socket";
+import { showToast } from "../utils/toast";
+import Modal from "./Modal";
+import { IconSwords, IconCheck, IconX } from "./Icons";
 
 export default function ChallengeNotifier() {
   const navigate = useNavigate();
   const [incomingChallenge, setIncomingChallenge] = useState(null);
   const [outgoingChallenge, setOutgoingChallenge] = useState(null);
-  const [toastMsg, setToastMsg] = useState("");
+
+  const incomingRef = useRef(null);
+  const outgoingRef = useRef(null);
 
   useEffect(() => {
-    const socket = connectSocket();
+    incomingRef.current = incomingChallenge;
+    outgoingRef.current = outgoingChallenge;
+  }, [incomingChallenge, outgoingChallenge]);
 
-    // ── Incoming challenge from a friend
+  useEffect(() => {
+    const token = localStorage.getItem("token");
+    if (!token) return;
+
+    const socket = connectSocket();
+    if (!socket) return;
+
     const handleChallengeReceived = ({ challengeId, from, format, timeControl }) => {
       setIncomingChallenge({ challengeId, from, format, timeControl });
     };
 
-    // ── Challenge sent waiting confirmation
     const handleChallengeSent = ({ challengeId, targetId }) => {
       setOutgoingChallenge({ challengeId, targetId });
     };
 
-    // ── Challenge declined by opponent
     const handleChallengeDeclined = ({ by }) => {
       setOutgoingChallenge(null);
-      showToast(`${by} declined your challenge.`);
+      showToast(`${by} declined your challenge.`, "info");
     };
 
-    // ── Challenge cancelled by sender
     const handleChallengeCancelled = ({ challengeId }) => {
-      if (incomingChallenge?.challengeId === challengeId) {
+      if (incomingRef.current?.challengeId === challengeId) {
         setIncomingChallenge(null);
-        showToast("The challenge was cancelled by opponent.");
+        showToast("Challenge was cancelled.", "info");
       }
     };
 
-    // ── Challenge expired (30s TTL)
     const handleChallengeExpired = ({ challengeId }) => {
-      if (incomingChallenge?.challengeId === challengeId) {
+      if (incomingRef.current?.challengeId === challengeId) {
         setIncomingChallenge(null);
-        showToast("Challenge expired.");
+        showToast("Challenge expired.", "info");
       }
-      if (outgoingChallenge?.challengeId === challengeId) {
+      if (outgoingRef.current?.challengeId === challengeId) {
         setOutgoingChallenge(null);
-        showToast("Challenge timed out. Opponent did not respond.");
+        showToast("Challenge timed out. Opponent did not respond.", "info");
       }
     };
 
-    // ── Challenge failed
     const handleChallengeFailed = ({ message }) => {
       setOutgoingChallenge(null);
-      showToast(message || "Failed to challenge player.");
+      showToast(message || "Failed to send challenge.", "error");
     };
 
-    // ── Game Start from accepted challenge
     const handleGameStart = ({ gameId, color, format, timeControl, opponent }) => {
       setIncomingChallenge(null);
       setOutgoingChallenge(null);
@@ -78,17 +85,12 @@ export default function ChallengeNotifier() {
       socket.off("challengeFailed", handleChallengeFailed);
       socket.off("gameStart", handleGameStart);
     };
-  }, [navigate, incomingChallenge, outgoingChallenge]);
-
-  const showToast = (msg) => {
-    setToastMsg(msg);
-    setTimeout(() => setToastMsg(""), 4000);
-  };
+  }, [navigate]);
 
   const handleRespond = (accept) => {
     if (!incomingChallenge) return;
     const socket = connectSocket();
-    socket.emit("respondChallenge", {
+    socket?.emit("respondChallenge", {
       challengeId: incomingChallenge.challengeId,
       accept,
     });
@@ -98,7 +100,7 @@ export default function ChallengeNotifier() {
   const handleCancelOutgoing = () => {
     if (!outgoingChallenge) return;
     const socket = connectSocket();
-    socket.emit("cancelChallenge", {
+    socket?.emit("cancelChallenge", {
       challengeId: outgoingChallenge.challengeId,
     });
     setOutgoingChallenge(null);
@@ -106,162 +108,85 @@ export default function ChallengeNotifier() {
 
   return (
     <>
-      {/* Toast Notification */}
-      {toastMsg && (
-        <div style={s.toast}>
-          <span>🔔</span> {toastMsg}
-        </div>
-      )}
-
-      {/* Incoming Challenge Modal */}
-      {incomingChallenge && (
-        <div style={s.overlay}>
-          <div style={s.card}>
-            <div style={s.header}>
-              <span style={s.icon}>⚔️</span>
-              <h3 style={s.title}>Game Challenge Received!</h3>
+      <Modal
+        isOpen={!!incomingChallenge}
+        onClose={() => handleRespond(false)}
+        titleId="incoming-challenge-title"
+        lightDismiss={false}
+        maxWidthClass="max-w-sm"
+      >
+        {incomingChallenge && (
+          <div className="p-6 text-center">
+            <div className="w-12 h-12 rounded-xl cm-glass-inset border-[#C5A46D]/40 text-[#C5A46D] flex items-center justify-center mx-auto mb-3.5">
+              <IconSwords size={22} />
             </div>
-            <p style={s.desc}>
-              <strong style={{ color: "#c4a35a" }}>{incomingChallenge.from.username}</strong> has
-              challenged you to a game:
+            <h1 id="incoming-challenge-title" className="font-heading text-lg font-bold text-[#F3EBDD] mb-1">
+              Incoming Challenge
+            </h1>
+            <p className="text-xs text-[#B8AD9D] mb-4">
+              <strong className="text-[#F3EBDD]">{incomingChallenge.from.username}</strong> challenged you to a match
             </p>
-            <div style={s.infoBox}>
-              <div style={s.infoRow}>
-                <span>Format:</span>
-                <strong style={{ color: "#81b64c", textTransform: "capitalize" }}>
-                  {incomingChallenge.format}
-                </strong>
+
+            <div className="cm-glass-inset rounded-xl p-3.5 mb-5 space-y-2 text-xs">
+              <div className="flex justify-between">
+                <span className="text-[#B8AD9D]">Format</span>
+                <span className="font-bold text-[#A6B58A] capitalize">{incomingChallenge.format}</span>
               </div>
-              <div style={s.infoRow}>
-                <span>Time Control:</span>
-                <strong style={{ color: "#6baed6" }}>
+              <div className="flex justify-between">
+                <span className="text-[#B8AD9D]">Time Control</span>
+                <span className="font-bold text-[#F3EBDD] font-mono-num">
                   {Math.round(incomingChallenge.timeControl / 60000)} min
-                </strong>
+                </span>
               </div>
             </div>
-            <div style={s.btnRow}>
-              <button style={s.acceptBtn} onClick={() => handleRespond(true)}>
-                Accept & Play ✓
+
+            <div className="flex gap-2.5">
+              <button
+                type="button"
+                onClick={() => handleRespond(false)}
+                className="cm-btn flex-1 py-2.5 px-3 rounded-xl bg-[#C95B53]/14 border border-[#C95B53]/40 text-[#E8968F] text-xs font-semibold hover:bg-[#C95B53]/24 flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <IconX size={14} /> Decline
               </button>
-              <button style={s.declineBtn} onClick={() => handleRespond(false)}>
-                Decline ✕
+              <button
+                type="button"
+                autoFocus
+                onClick={() => handleRespond(true)}
+                className="cm-btn flex-1 py-2.5 px-3 rounded-xl bg-[#84966A] text-[#241D17] text-xs font-bold hover:bg-[#A6B58A] flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <IconCheck size={14} /> Accept
               </button>
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
 
-      {/* Outgoing Challenge Modal */}
-      {outgoingChallenge && (
-        <div style={s.overlay}>
-          <div style={s.card}>
-            <div style={s.header}>
-              <span style={s.spinner}>♟</span>
-              <h3 style={s.title}>Challenge Sent</h3>
+      <Modal
+        isOpen={!!outgoingChallenge}
+        onClose={handleCancelOutgoing}
+        titleId="outgoing-challenge-title"
+        lightDismiss={false}
+        maxWidthClass="max-w-xs"
+      >
+        {outgoingChallenge && (
+          <div className="p-6 text-center">
+            <div className="w-12 h-12 rounded-xl cm-glass-inset border-[#C5A46D]/40 text-[#C5A46D] flex items-center justify-center mx-auto mb-3.5">
+              <span className="text-xl animate-spin" style={{ animationDuration: "2s" }}>♞</span>
             </div>
-            <p style={s.desc}>Waiting for opponent to respond...</p>
-            <button style={s.cancelBtn} onClick={handleCancelOutgoing}>
+            <h1 id="outgoing-challenge-title" className="font-heading text-base font-bold text-[#F3EBDD] mb-1">
+              Challenge Sent
+            </h1>
+            <p className="text-xs text-[#B8AD9D] mb-5">Waiting for opponent to accept…</p>
+            <button
+              type="button"
+              onClick={handleCancelOutgoing}
+              className="cm-btn w-full py-2.5 rounded-xl cm-glass-inset text-[#F3EBDD] text-xs font-semibold hover:border-[#F3EBDD]/25 cursor-pointer"
+            >
               Cancel Challenge
             </button>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </>
   );
 }
-
-const s = {
-  toast: {
-    position: "fixed",
-    bottom: "24px",
-    right: "24px",
-    zIndex: 10000,
-    background: "rgba(44, 26, 14, 0.95)",
-    border: "1px solid #c4a35a",
-    color: "#f0e6d3",
-    padding: "14px 20px",
-    borderRadius: "8px",
-    boxShadow: "0 10px 30px rgba(0,0,0,0.6)",
-    fontFamily: "'DM Sans', sans-serif",
-    fontSize: "0.9rem",
-    display: "flex",
-    alignItems: "center",
-    gap: "10px",
-    animation: "fadeUp 0.3s ease both",
-  },
-  overlay: {
-    position: "fixed",
-    inset: 0,
-    zIndex: 9999,
-    background: "rgba(10, 5, 2, 0.8)",
-    backdropFilter: "blur(8px)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "16px",
-  },
-  card: {
-    width: "100%",
-    maxWidth: "400px",
-    background: "rgba(44, 26, 14, 0.95)",
-    border: "1px solid rgba(196, 163, 90, 0.3)",
-    borderRadius: "10px",
-    padding: "28px",
-    boxShadow: "0 24px 80px rgba(0, 0, 0, 0.85)",
-    fontFamily: "'DM Sans', sans-serif",
-    textAlign: "center",
-  },
-  header: { display: "flex", alignItems: "center", justifyContent: "center", gap: "10px", marginBottom: "14px" },
-  icon: { fontSize: "1.8rem" },
-  spinner: { fontSize: "1.8rem", display: "inline-block", animation: "spin 1.2s linear infinite" },
-  title: {
-    fontFamily: "'Playfair Display', serif",
-    fontSize: "1.3rem",
-    fontWeight: 700,
-    color: "#f0e6d3",
-  },
-  desc: { fontSize: "0.9rem", color: "#8a7055", marginBottom: "16px" },
-  infoBox: {
-    background: "rgba(0,0,0,0.3)",
-    borderRadius: "6px",
-    padding: "12px 16px",
-    marginBottom: "20px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-  },
-  infoRow: { display: "flex", justifyContent: "space-between", fontSize: "0.88rem", color: "#8a7055" },
-  btnRow: { display: "flex", gap: "12px" },
-  acceptBtn: {
-    flex: 1,
-    padding: "12px",
-    background: "#81b64c",
-    border: "none",
-    borderRadius: "6px",
-    color: "#0d1f05",
-    fontWeight: 700,
-    fontSize: "0.9rem",
-    cursor: "pointer",
-  },
-  declineBtn: {
-    flex: 1,
-    padding: "12px",
-    background: "rgba(200, 60, 60, 0.2)",
-    border: "1px solid rgba(200, 60, 60, 0.4)",
-    borderRadius: "6px",
-    color: "#f08080",
-    fontWeight: 600,
-    fontSize: "0.9rem",
-    cursor: "pointer",
-  },
-  cancelBtn: {
-    width: "100%",
-    padding: "11px",
-    background: "transparent",
-    border: "1px solid rgba(196, 163, 90, 0.3)",
-    borderRadius: "6px",
-    color: "#c4a35a",
-    fontWeight: 600,
-    cursor: "pointer",
-  },
-};

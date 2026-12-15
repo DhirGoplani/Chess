@@ -1,116 +1,119 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
-import Logo from "../components/Logo";
-import { IconUsers, IconHistory, IconUser, IconLogOut, IconZap } from "../components/Icons";
+import Navbar from "../components/Navbar";
+import ChallengeModal from "../components/ChallengeModal";
+import ConfirmModal from "../components/ConfirmModal";
+import { connectSocket } from "../socket/socket";
 import { getApiUrl } from "../utils/apiUrl";
 import { showToast } from "../utils/toast";
-import ChallengeModal from "../components/ChallengeModal";
-import { connectSocket } from "../socket/socket";
+import {
+  IconUsers,
+  IconUserPlus,
+  IconSwords,
+  IconTrash,
+  IconCheck,
+  IconX,
+  IconSearch,
+  IconRefresh,
+} from "../components/Icons";
 
 export default function Friends() {
   const navigate = useNavigate();
-  const [activeTab, setActiveTab] = useState("friends"); // "friends" | "requests" | "add"
-  const [user, setUser] = useState({});
-
-  // Instant load from sessionStorage cache
-  const [friendsData, setFriendsData] = useState(() => {
-    try {
-      const cached = sessionStorage.getItem("cached_friends");
-      return cached ? JSON.parse(cached) : { friends: [], incoming: [], outgoing: [] };
-    } catch {
-      return { friends: [], incoming: [], outgoing: [] };
-    }
-  });
-
-  const [loading, setLoading] = useState(false);
+  const [activeTab, setActiveTab] = useState("friends");
+  const [friendsData, setFriendsData] = useState({ friends: [], incoming: [], outgoing: [] });
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
-  // Search tab states
   const [searchQuery, setSearchQuery] = useState("");
   const [searchResults, setSearchResults] = useState([]);
   const [searchLoading, setSearchLoading] = useState(false);
   const [requestSentIds, setRequestSentIds] = useState(new Set());
 
-  // Challenge modal state
   const [challengingFriend, setChallengingFriend] = useState(null);
+  const [confirmRemove, setConfirmRemove] = useState(null);
 
   const token = localStorage.getItem("token");
 
-  useEffect(() => {
-    const stored = localStorage.getItem("user");
-    if (!stored) { navigate("/"); return; }
-    setUser(JSON.parse(stored));
-    connectSocket();
-  }, [navigate]);
-
-  const fetchFriends = async (silent = false) => {
-    if (!token) return;
-    if (!silent && (!friendsData.friends || friendsData.friends.length === 0)) {
-      setLoading(true);
-    }
-    setError("");
-    try {
-      const res = await fetch(`${getApiUrl()}/api/friends/list`, {
-        headers: { Authorization: `Bearer ${token}` },
-        credentials: "include",
-      });
-      const data = await res.json();
-      if (res.ok) {
-        setFriendsData(data);
-        sessionStorage.setItem("cached_friends", JSON.stringify(data));
-      } else {
-        if (!silent) setError(data.message || "Failed to load friends");
-      }
-    } catch (err) {
-      console.error("[fetchFriends error]:", err);
-      if (!silent) setError("Network error fetching friends");
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    const isCached = friendsData.friends && friendsData.friends.length > 0;
-    fetchFriends(isCached);
-  }, []);
-
-  const performSearch = async (query) => {
-    if (!query || query.length < 2) return;
-    setSearchLoading(true);
-    try {
-      const res = await fetch(
-        `${getApiUrl()}/api/friends/search?username=${encodeURIComponent(query)}`,
-        {
+  const fetchFriends = useCallback(
+    async (silent = false) => {
+      if (!token) return;
+      if (!silent) setLoading(true);
+      setError("");
+      try {
+        const res = await fetch(`${getApiUrl()}/api/friends/list`, {
           headers: { Authorization: `Bearer ${token}` },
           credentials: "include",
+        });
+        const data = await res.json();
+        if (res.ok) {
+          setFriendsData(data);
+          sessionStorage.setItem("cached_friends", JSON.stringify(data));
+        } else if (!silent) {
+          setError(data.message || "Failed to load friends");
         }
-      );
-      const data = await res.json();
-      if (res.ok) {
-        setSearchResults(data.users || []);
+      } catch {
+        if (!silent) setError("Network error fetching friends");
+      } finally {
+        setLoading(false);
       }
-    } catch (err) {
-      console.error(err);
-    } finally {
-      setSearchLoading(false);
+    },
+    [token]
+  );
+
+  useEffect(() => {
+    if (!token) {
+      navigate("/");
+      return;
     }
-  };
+    fetchFriends();
+
+    const socket = connectSocket();
+    if (!socket) return;
+
+    const onStatusChange = ({ userId, isOnline }) => {
+      setFriendsData((prev) => ({
+        ...prev,
+        friends: prev.friends.map((f) =>
+          f.id === userId ? { ...f, isOnline } : f
+        ),
+      }));
+    };
+
+    socket.on("friendStatusChanged", onStatusChange);
+    return () => socket.off("friendStatusChanged", onStatusChange);
+  }, [token, navigate, fetchFriends]);
+
+  const performSearch = useCallback(
+    async (query) => {
+      if (!query || query.length < 2) return;
+      setSearchLoading(true);
+      try {
+        const res = await fetch(
+          `${getApiUrl()}/api/friends/search?username=${encodeURIComponent(query)}`,
+          {
+            headers: { Authorization: `Bearer ${token}` },
+            credentials: "include",
+          }
+        );
+        const data = await res.json();
+        if (res.ok) setSearchResults(data.users || []);
+      } catch {
+        // ignore
+      } finally {
+        setSearchLoading(false);
+      }
+    },
+    [token]
+  );
 
   useEffect(() => {
     if (activeTab !== "add" || searchQuery.trim().length < 2) {
       if (searchQuery.trim().length === 0) setSearchResults([]);
       return;
     }
-    const timer = setTimeout(() => {
-      performSearch(searchQuery.trim());
-    }, 300);
+    const timer = setTimeout(() => performSearch(searchQuery.trim()), 280);
     return () => clearTimeout(timer);
-  }, [searchQuery, activeTab]);
-
-  const handleSearch = (e) => {
-    e.preventDefault();
-    performSearch(searchQuery.trim());
-  };
+  }, [searchQuery, activeTab, performSearch]);
 
   const handleSendRequest = async (receiverId) => {
     try {
@@ -129,11 +132,10 @@ export default function Friends() {
         showToast("Friend request sent!", "success");
         fetchFriends(true);
       } else {
-        showToast(data.message || "Could not send friend request", "error");
+        showToast(data.message || "Could not send request", "error");
       }
-    } catch (err) {
-      console.error(err);
-      showToast("Error sending friend request", "error");
+    } catch {
+      showToast("Network error sending request", "error");
     }
   };
 
@@ -152,14 +154,17 @@ export default function Friends() {
         showToast(accept ? "Friend request accepted!" : "Request declined", accept ? "success" : "info");
         fetchFriends(true);
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      showToast("Failed to respond to request", "error");
     }
   };
 
-  const handleRemoveFriend = async (friendId, username) => {
+  const handleRemoveFriendConfirm = async () => {
+    if (!confirmRemove) return;
+    const { id, username } = confirmRemove;
+    setConfirmRemove(null);
     try {
-      const res = await fetch(`${getApiUrl()}/api/friends/${friendId}`, {
+      const res = await fetch(`${getApiUrl()}/api/friends/${id}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` },
         credentials: "include",
@@ -168,200 +173,161 @@ export default function Friends() {
         showToast(`Removed ${username} from friends`, "info");
         fetchFriends(true);
       }
-    } catch (err) {
-      console.error(err);
+    } catch {
+      showToast("Failed to remove friend", "error");
     }
   };
 
   const handleSendChallenge = ({ friendId, format, timeControl }) => {
     const socket = connectSocket();
-    socket.emit("challengeFriend", { friendId, format, timeControl });
+    socket?.emit("challengeFriend", { friendId, format, timeControl });
     setChallengingFriend(null);
-    showToast("Challenge sent to friend!", "game");
+    showToast("Challenge sent!", "game");
   };
 
-  const totalPendingRequests = friendsData.incoming.length;
+  const pendingCount = friendsData.incoming.length;
 
   return (
-    <div className="min-h-screen bg-[#1a0e07] text-[#f0e6d3] font-['DM_Sans',sans-serif] relative overflow-x-hidden">
-      {/* Ambient background glow */}
-      <div className="fixed inset-0 bg-[radial-gradient(ellipse_at_top,rgba(196,163,90,0.08)_0%,transparent_70%)] pointer-events-none" />
+    <div className="min-h-screen bg-transparent text-[#F3EBDD] flex flex-col">
+      <Navbar />
 
-      {/* HEADER NAVBAR */}
-      <header className="relative z-20 flex items-center justify-between px-4 sm:px-6 py-4 border-b border-[rgba(196,163,90,0.15)] bg-[rgba(26,14,7,0.85)] backdrop-blur-xl">
-        <div className="flex items-center gap-3 cursor-pointer" onClick={() => navigate("/home")}>
-          <Logo size={32} />
-        </div>
-
-        <div className="flex items-center gap-2 sm:gap-3">
-          <button
-            onClick={() => navigate("/home")}
-            className="py-2 px-3 sm:px-4 rounded-lg bg-[rgba(196,163,90,0.12)] border border-[rgba(196,163,90,0.3)] text-[#e8a838] text-xs font-semibold hover:bg-[rgba(196,163,90,0.25)] transition-all flex items-center gap-1.5"
-          >
-            ← Home
-          </button>
-          <button
-            onClick={() => navigate("/history")}
-            className="hidden sm:flex py-2 px-4 rounded-lg bg-transparent border border-[rgba(196,163,90,0.25)] text-[#c4a882] text-xs font-medium hover:border-[#c4a35a] hover:text-[#f0e6d3] transition-all items-center gap-1.5"
-          >
-            <IconHistory size={15} /> History
-          </button>
-          <button
-            onClick={() => navigate("/profile")}
-            className="py-2 px-3 sm:px-4 rounded-lg bg-transparent border border-[rgba(196,163,90,0.25)] text-[#c4a882] text-xs font-medium hover:border-[#c4a35a] hover:text-[#f0e6d3] transition-all flex items-center gap-1.5"
-          >
-            <IconUser size={15} className="text-[#c4a35a]" /> {user.username}
-          </button>
-          <button
-            onClick={() => { localStorage.clear(); navigate("/"); showToast("Signed out", "info"); }}
-            className="hidden sm:flex py-2 px-4 rounded-lg bg-transparent border border-[rgba(229,57,53,0.3)] text-[#e53935] text-xs font-semibold hover:bg-[rgba(229,57,53,0.15)] transition-all items-center gap-1.5"
-          >
-            <IconLogOut size={15} /> Sign Out
-          </button>
-        </div>
-      </header>
-
-      {/* MAIN CONTENT */}
-      <main className="relative z-10 max-w-5xl mx-auto px-4 sm:px-6 py-8">
-
-        {/* HERO TITLE CONTAINER */}
-        <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-8 pb-6 border-b border-[rgba(196,163,90,0.15)]">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-[rgba(196,163,90,0.15)] border border-[rgba(196,163,90,0.3)] flex items-center justify-center text-2xl text-[#e8a838] shadow-[0_8px_20px_rgba(0,0,0,0.4)]">
-              👥
-            </div>
-            <div>
-              <h1 className="font-['Playfair_Display',serif] text-2xl sm:text-3xl font-bold text-[#f0e6d3]">
-                Social & Friends
-              </h1>
-              <p className="text-xs text-[#8a7055] font-medium">
-                Connect with chess players and challenge friends to live matches
-              </p>
-            </div>
+      <main className="cm-page-enter w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h1 className="font-editorial text-2xl sm:text-3xl font-bold tracking-tight text-[#F3EBDD]">
+              Friends & Challenges
+            </h1>
+            <p className="text-xs text-[#B8AD9D] mt-1">
+              Connect with players and challenge online friends to live matches
+            </p>
           </div>
-
           <button
+            type="button"
             onClick={() => fetchFriends()}
-            className="py-2 px-4 rounded-xl bg-[rgba(0,0,0,0.3)] border border-[rgba(196,163,90,0.2)] text-[#c4a882] text-xs font-semibold hover:border-[#c4a35a] hover:text-white transition-all flex items-center gap-2"
+            className="cm-btn self-start sm:self-auto px-3.5 py-2 rounded-xl cm-glass-card hover:border-[#F3EBDD]/24 text-xs font-semibold text-[#F3EBDD] flex items-center gap-2 cursor-pointer"
           >
-            ↻ Refresh Friends
+            <IconRefresh size={14} /> Refresh
           </button>
         </div>
 
-        {/* TABS HEADER */}
-        <div className="flex items-center gap-2 mb-6 border-b border-[rgba(196,163,90,0.15)] pb-3 overflow-x-auto">
+        {/* Tabs */}
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 border-b border-[#F3EBDD]/12 pb-3">
           <button
+            type="button"
             onClick={() => setActiveTab("friends")}
-            className={`py-2.5 px-5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            className={`cm-btn font-heading px-3 sm:px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer ${
               activeTab === "friends"
-                ? "bg-[rgba(196,163,90,0.18)] border border-[rgba(196,163,90,0.35)] text-[#e8a838] shadow-sm"
-                : "bg-transparent text-[#8a7055] hover:text-[#c4a882]"
+                ? "bg-[#84966A]/22 border border-[#84966A]/55 text-[#F3EBDD]"
+                : "text-[#B8AD9D] hover:text-[#F3EBDD] border border-transparent"
             }`}
           >
-            <IconUsers size={15} /> My Friends ({friendsData.friends.length})
+            <IconUsers size={15} className={activeTab === "friends" ? "text-[#A6B58A]" : ""} /> Friends ({friendsData.friends.length})
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("requests")}
-            className={`py-2.5 px-5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            className={`cm-btn font-heading px-3 sm:px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer ${
               activeTab === "requests"
-                ? "bg-[rgba(196,163,90,0.18)] border border-[rgba(196,163,90,0.35)] text-[#e8a838] shadow-sm"
-                : "bg-transparent text-[#8a7055] hover:text-[#c4a882]"
+                ? "bg-[#84966A]/22 border border-[#84966A]/55 text-[#F3EBDD]"
+                : "text-[#B8AD9D] hover:text-[#F3EBDD] border border-transparent"
             }`}
           >
-            Requests
-            {totalPendingRequests > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-[#e8a838] text-[#1a0e07] text-[10px] font-black">
-                {totalPendingRequests}
+            <span>Requests</span>
+            {pendingCount > 0 && (
+              <span className="px-1.5 py-0.5 rounded-full bg-[#C5A46D] text-[#241D17] text-[10px] font-extrabold">
+                {pendingCount}
               </span>
             )}
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab("add")}
-            className={`py-2.5 px-5 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
+            className={`cm-btn font-heading px-3 sm:px-4 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 sm:gap-2 whitespace-nowrap cursor-pointer ${
               activeTab === "add"
-                ? "bg-[rgba(196,163,90,0.18)] border border-[rgba(196,163,90,0.35)] text-[#e8a838] shadow-sm"
-                : "bg-transparent text-[#8a7055] hover:text-[#c4a882]"
+                ? "bg-[#84966A]/22 border border-[#84966A]/55 text-[#F3EBDD]"
+                : "text-[#B8AD9D] hover:text-[#F3EBDD] border border-transparent"
             }`}
           >
-            ➕ Add Friends
+            <IconUserPlus size={15} className={activeTab === "add" ? "text-[#A6B58A]" : ""} /> Find Players
           </button>
         </div>
 
-        {/* TAB CONTENTS */}
         {loading ? (
-          <div className="py-20 text-center text-sm text-[#8a7055] font-medium flex items-center justify-center gap-2">
-            <span className="animate-spin">♟</span> Loading friends list...
-          </div>
+          <div className="py-16 text-center text-xs text-[#B8AD9D]">Loading friends…</div>
         ) : error ? (
-          <div className="p-4 rounded-xl bg-[rgba(229,57,53,0.15)] border border-[rgba(229,57,53,0.3)] text-[#e53935] text-xs font-semibold text-center">
+          <div className="p-4 rounded-xl bg-[#C95B53]/15 border border-[#C95B53]/40 text-[#E8968F] text-xs text-center">
             {error}
           </div>
         ) : (
-          <div>
-            {/* TAB 1: FRIENDS GRID */}
+          <>
+            {/* Friends Grid */}
             {activeTab === "friends" && (
               <div>
                 {friendsData.friends.length === 0 ? (
-                  <div className="py-20 text-center rounded-2xl bg-[rgba(0,0,0,0.25)] border border-[rgba(196,163,90,0.15)] p-8">
-                    <span className="text-4xl block mb-3">♟️</span>
-                    <h3 className="font-['Playfair_Display',serif] text-xl font-bold text-[#f0e6d3] mb-1">
-                      No Friends Added Yet
-                    </h3>
-                    <p className="text-xs text-[#8a7055] mb-6">
-                      Search for players by username and send friend requests!
+                  <div className="rounded-2xl cm-glass-primary p-12 text-center space-y-3">
+                    <div className="w-12 h-12 rounded-xl cm-glass-inset text-[#C5A46D] flex items-center justify-center mx-auto">
+                      <IconUsers size={22} />
+                    </div>
+                    <h2 className="font-heading text-lg font-bold text-[#F3EBDD]">No friends yet</h2>
+                    <p className="text-xs text-[#B8AD9D]">
+                      Search by username to add friends and challenge them directly.
                     </p>
                     <button
+                      type="button"
                       onClick={() => setActiveTab("add")}
-                      className="py-3 px-6 rounded-xl bg-gradient-to-r from-[#c4a35a] to-[#e8a838] text-[#1a0e07] text-xs font-bold hover:brightness-110 transition-all shadow-[0_4px_16px_rgba(232,168,56,0.25)]"
+                      className="cm-btn mt-2 px-5 py-2.5 rounded-xl bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs cursor-pointer"
                     >
-                      Search Players →
+                      Find Players →
                     </button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
                     {friendsData.friends.map((friend) => (
                       <div
                         key={friend.id}
-                        className="p-5 rounded-2xl bg-[rgba(0,0,0,0.3)] border border-[rgba(196,163,90,0.18)] hover:border-[rgba(196,163,90,0.35)] transition-all flex items-center justify-between gap-4 shadow-[0_8px_24px_rgba(0,0,0,0.3)]"
+                        className="p-4 rounded-2xl cm-glass-card cm-glass-card-interactive flex items-center justify-between gap-3"
                       >
-                        <div className="flex items-center gap-3.5 min-w-0">
-                          <div className="w-12 h-12 rounded-xl bg-[rgba(196,163,90,0.12)] border border-[rgba(196,163,90,0.3)] flex items-center justify-center text-xl text-[#c4a35a] shrink-0">
-                            ♟
+                        <div className="flex items-center gap-3 min-w-0">
+                          <div className="w-10 h-10 rounded-xl cm-glass-inset border-[#C5A46D]/40 flex items-center justify-center font-editorial font-bold text-sm text-[#F3EBDD] shrink-0">
+                            {(friend.username?.[0] || "P").toUpperCase()}
                           </div>
                           <div className="min-w-0">
-                            <div className="font-bold text-sm text-[#f0e6d3] truncate">
+                            <div className="text-sm font-bold text-[#F3EBDD] truncate">
                               {friend.username}
                             </div>
-                            <div className="flex items-center gap-1.5 text-xs mt-1">
+                            <div className="flex items-center gap-1.5 text-[11px] mt-0.5">
                               <span
                                 className={`w-2 h-2 rounded-full ${
-                                  friend.isOnline ? "bg-[#81b64c] shadow-[0_0_8px_#81b64c]" : "bg-[#8a7055]"
+                                  friend.isOnline ? "bg-[#84966A]" : "bg-[#8C8273]"
                                 }`}
                               />
-                              <span className={friend.isOnline ? "text-[#81b64c] font-semibold" : "text-[#8a7055]"}>
+                              <span className={friend.isOnline ? "text-[#A6B58A] font-semibold" : "text-[#B8AD9D]"}>
                                 {friend.isOnline ? "Online" : "Offline"}
                               </span>
                             </div>
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1.5 shrink-0">
                           {friend.isOnline && (
                             <button
+                              type="button"
                               onClick={() => setChallengingFriend(friend)}
-                              className="py-2 px-3 rounded-xl bg-[#81b64c] text-[#0d1f05] font-extrabold text-xs hover:brightness-110 transition-all flex items-center gap-1 shadow-sm"
+                              className="cm-btn px-3 py-2 rounded-xl bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs flex items-center gap-1 cursor-pointer"
                             >
-                              ⚔️ Play
+                              <IconSwords size={13} /> Play
                             </button>
                           )}
                           <button
-                            onClick={() => handleRemoveFriend(friend.id, friend.username)}
-                            className="p-2 rounded-xl bg-[rgba(229,57,53,0.1)] text-[#e53935] hover:bg-[rgba(229,57,53,0.25)] transition-all text-sm"
+                            type="button"
+                            onClick={() => setConfirmRemove(friend)}
+                            aria-label={`Remove ${friend.username}`}
                             title="Remove Friend"
+                            className="cm-btn p-2 rounded-xl bg-[#C95B53]/14 text-[#E8968F] hover:bg-[#C95B53]/24 cursor-pointer"
                           >
-                            🗑️
+                            <IconTrash size={15} />
                           </button>
                         </div>
                       </div>
@@ -371,43 +337,39 @@ export default function Friends() {
               </div>
             )}
 
-            {/* TAB 2: REQUESTS */}
+            {/* Requests Tab */}
             {activeTab === "requests" && (
-              <div className="space-y-8">
-                {/* Incoming Requests */}
+              <div className="space-y-6">
                 <div>
-                  <h3 className="text-xs font-extrabold uppercase tracking-widest text-[#8a7055] mb-3">
-                    Incoming Requests ({friendsData.incoming.length})
-                  </h3>
+                  <h2 className="font-heading text-xs font-bold uppercase tracking-wider text-[#B8AD9D] mb-3">
+                    Incoming ({friendsData.incoming.length})
+                  </h2>
                   {friendsData.incoming.length === 0 ? (
-                    <div className="p-5 rounded-2xl bg-[rgba(0,0,0,0.2)] border border-[rgba(196,163,90,0.1)] text-xs text-[#8a7055] font-medium italic">
+                    <div className="p-5 rounded-2xl cm-glass-card text-xs text-[#B8AD9D]">
                       No incoming friend requests.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {friendsData.incoming.map((req) => (
                         <div
                           key={req.request_id}
-                          className="p-4 rounded-2xl bg-[rgba(0,0,0,0.3)] border border-[rgba(196,163,90,0.18)] flex items-center justify-between gap-4"
+                          className="p-4 rounded-2xl cm-glass-card flex items-center justify-between gap-3"
                         >
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-[rgba(196,163,90,0.15)] text-[#e8a838] flex items-center justify-center text-lg">
-                              📩
-                            </div>
-                            <span className="font-bold text-sm text-[#f0e6d3]">{req.username}</span>
-                          </div>
+                          <span className="text-sm font-bold text-[#F3EBDD]">{req.username}</span>
                           <div className="flex items-center gap-2">
                             <button
+                              type="button"
                               onClick={() => handleRespondRequest(req.request_id, true)}
-                              className="py-1.5 px-3 rounded-xl bg-[#81b64c] text-[#0d1f05] font-extrabold text-xs hover:brightness-110 transition-all"
+                              className="cm-btn px-3 py-1.5 rounded-lg bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs flex items-center gap-1 cursor-pointer"
                             >
-                              Accept ✓
+                              <IconCheck size={13} /> Accept
                             </button>
                             <button
+                              type="button"
                               onClick={() => handleRespondRequest(req.request_id, false)}
-                              className="py-1.5 px-3 rounded-xl bg-[rgba(229,57,53,0.18)] border border-[rgba(229,57,53,0.3)] text-[#e53935] font-semibold text-xs hover:bg-[rgba(229,57,53,0.3)] transition-all"
+                              className="cm-btn px-3 py-1.5 rounded-lg bg-[#C95B53]/15 border border-[#C95B53]/40 text-[#E8968F] font-semibold text-xs flex items-center gap-1 hover:bg-[#C95B53]/25 cursor-pointer"
                             >
-                              Decline
+                              <IconX size={13} /> Decline
                             </button>
                           </div>
                         </div>
@@ -416,30 +378,24 @@ export default function Friends() {
                   )}
                 </div>
 
-                {/* Outgoing Requests */}
                 <div>
-                  <h3 className="text-xs font-extrabold uppercase tracking-widest text-[#8a7055] mb-3">
+                  <h2 className="font-heading text-xs font-bold uppercase tracking-wider text-[#B8AD9D] mb-3">
                     Outgoing Pending ({friendsData.outgoing.length})
-                  </h3>
+                  </h2>
                   {friendsData.outgoing.length === 0 ? (
-                    <div className="p-5 rounded-2xl bg-[rgba(0,0,0,0.2)] border border-[rgba(196,163,90,0.1)] text-xs text-[#8a7055] font-medium italic">
-                      No pending outgoing requests.
+                    <div className="p-5 rounded-2xl cm-glass-card text-xs text-[#B8AD9D]">
+                      No outgoing requests.
                     </div>
                   ) : (
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       {friendsData.outgoing.map((req) => (
                         <div
                           key={req.request_id}
-                          className="p-4 rounded-2xl bg-[rgba(0,0,0,0.3)] border border-[rgba(196,163,90,0.18)] flex items-center justify-between gap-4"
+                          className="p-4 rounded-2xl cm-glass-card flex items-center justify-between gap-3"
                         >
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-[rgba(196,163,90,0.15)] text-[#e8a838] flex items-center justify-center text-lg">
-                              ⏳
-                            </div>
-                            <span className="font-bold text-sm text-[#f0e6d3]">{req.username}</span>
-                          </div>
-                          <span className="px-3 py-1 rounded-full bg-[rgba(232,168,56,0.15)] border border-[rgba(232,168,56,0.3)] text-[#e8a838] text-xs font-semibold">
-                            Pending...
+                          <span className="text-sm font-bold text-[#F3EBDD]">{req.username}</span>
+                          <span className="px-2.5 py-1 rounded-full bg-[#C5A46D]/16 border border-[#C5A46D]/40 text-[#C5A46D] text-[11px] font-semibold">
+                            Pending
                           </span>
                         </div>
                       ))}
@@ -449,61 +405,73 @@ export default function Friends() {
               </div>
             )}
 
-            {/* TAB 3: ADD FRIENDS (SEARCH) */}
+            {/* Find Players Tab */}
             {activeTab === "add" && (
-              <div className="max-w-2xl space-y-6">
-                <form onSubmit={handleSearch} className="flex gap-3">
-                  <input
-                    type="text"
-                    placeholder="Search player by username..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="flex-1 px-4 py-3.5 rounded-2xl bg-[rgba(0,0,0,0.35)] border border-[rgba(196,163,90,0.25)] text-[#f0e6d3] text-sm focus:border-[#e8a838] outline-none transition-all placeholder:text-[#8a7055]"
-                  />
-                  <button
-                    type="submit"
-                    disabled={searchLoading}
-                    className="px-6 py-3.5 rounded-2xl bg-gradient-to-r from-[#c4a35a] to-[#e8a838] text-[#1a0e07] font-bold text-sm hover:brightness-110 transition-all shadow-[0_4px_16px_rgba(232,168,56,0.25)]"
+              <div className="max-w-xl space-y-5">
+                <search>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      performSearch(searchQuery.trim());
+                    }}
+                    className="flex gap-2.5"
                   >
-                    {searchLoading ? "Searching..." : "Search"}
-                  </button>
-                </form>
+                    <div className="relative flex-1">
+                      <IconSearch
+                        size={16}
+                        className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[#B8AD9D] pointer-events-none"
+                      />
+                      <input
+                        type="search"
+                        aria-label="Search player by username"
+                        placeholder="Search by username (min. 2 characters)…"
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="cm-input pl-10 pr-3.5"
+                      />
+                    </div>
+                    <button
+                      type="submit"
+                      disabled={searchLoading}
+                      className="cm-btn px-5 rounded-xl bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs cursor-pointer disabled:opacity-50"
+                    >
+                      {searchLoading ? "Searching…" : "Search"}
+                    </button>
+                  </form>
+                </search>
 
                 {searchResults.length > 0 && (
-                  <div className="space-y-3">
-                    {searchResults.map((userResult) => {
-                      const isAlreadyFriend = friendsData.friends.some((f) => f.id === userResult.id);
-                      const isPendingOutgoing = friendsData.outgoing.some((o) => o.receiver_id === userResult.id);
-                      const isPendingIncoming = friendsData.incoming.some((i) => i.sender_id === userResult.id);
-                      const hasJustSent = requestSentIds.has(userResult.id);
+                  <div className="space-y-2.5">
+                    {searchResults.map((u) => {
+                      const isFriend = friendsData.friends.some((f) => f.id === u.id);
+                      const isOut = friendsData.outgoing.some((o) => o.receiver_id === u.id);
+                      const isIn = friendsData.incoming.some((i) => i.sender_id === u.id);
+                      const justSent = requestSentIds.has(u.id);
 
                       return (
                         <div
-                          key={userResult.id}
-                          className="p-4 rounded-2xl bg-[rgba(0,0,0,0.3)] border border-[rgba(196,163,90,0.18)] flex items-center justify-between gap-4"
+                          key={u.id}
+                          className="p-4 rounded-2xl cm-glass-card flex items-center justify-between gap-3"
                         >
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-xl bg-[rgba(196,163,90,0.15)] text-[#c4a35a] flex items-center justify-center text-lg">
-                              ♟
-                            </div>
-                            <span className="font-bold text-sm text-[#f0e6d3]">{userResult.username}</span>
-                          </div>
-
+                          <span className="text-sm font-bold text-[#F3EBDD]">{u.username}</span>
                           <div>
-                            {isAlreadyFriend ? (
-                              <span className="text-xs text-[#81b64c] font-bold">Friends ✓</span>
-                            ) : isPendingOutgoing || hasJustSent ? (
-                              <span className="px-3 py-1 rounded-full bg-[rgba(232,168,56,0.15)] border border-[rgba(232,168,56,0.3)] text-[#e8a838] text-xs font-semibold">
-                                Requested ⏳
+                            {isFriend ? (
+                              <span className="text-xs font-semibold text-[#A6B58A]">Friends ✓</span>
+                            ) : isOut || justSent ? (
+                              <span className="px-2.5 py-1 rounded-full bg-[#C5A46D]/16 border border-[#C5A46D]/40 text-[#C5A46D] text-[11px] font-semibold">
+                                Requested
                               </span>
-                            ) : isPendingIncoming ? (
-                              <span className="text-xs text-[#81b64c] font-semibold">Sent you request</span>
+                            ) : isIn ? (
+                              <span className="text-xs font-semibold text-[#A6B58A]">
+                                Sent you a request
+                              </span>
                             ) : (
                               <button
-                                onClick={() => handleSendRequest(userResult.id)}
-                                className="py-2 px-4 rounded-xl bg-[rgba(196,163,90,0.18)] border border-[rgba(196,163,90,0.35)] text-[#e8a838] font-bold text-xs hover:bg-[rgba(196,163,90,0.3)] transition-all"
+                                type="button"
+                                onClick={() => handleSendRequest(u.id)}
+                                className="cm-btn px-3.5 py-2 rounded-xl bg-[#84966A]/20 border border-[#84966A]/50 text-[#F3EBDD] text-xs font-bold hover:bg-[#84966A]/32 cursor-pointer"
                               >
-                                ➕ Add Friend
+                                + Add Friend
                               </button>
                             )}
                           </div>
@@ -514,25 +482,36 @@ export default function Friends() {
                 )}
 
                 {searchResults.length === 0 && searchQuery.trim().length >= 2 && !searchLoading && (
-                  <div className="p-6 rounded-2xl bg-[rgba(0,0,0,0.2)] text-center text-xs text-[#8a7055] font-medium italic">
+                  <div className="p-6 rounded-2xl cm-glass-card text-center text-xs text-[#B8AD9D]">
                     No players found matching "{searchQuery}".
                   </div>
                 )}
               </div>
             )}
-          </div>
+          </>
         )}
-
       </main>
 
-      {/* Challenge Modal */}
-      {challengingFriend && (
-        <ChallengeModal
-          friend={challengingFriend}
-          onClose={() => setChallengingFriend(null)}
-          onSendChallenge={handleSendChallenge}
-        />
-      )}
+      <ChallengeModal
+        friend={challengingFriend}
+        onClose={() => setChallengingFriend(null)}
+        onSendChallenge={handleSendChallenge}
+      />
+
+      <ConfirmModal
+        isOpen={!!confirmRemove}
+        title="Remove Friend?"
+        message={
+          confirmRemove
+            ? `Remove ${confirmRemove.username} from your friends list?`
+            : ""
+        }
+        confirmText="Remove"
+        cancelText="Cancel"
+        isDanger={true}
+        onConfirm={handleRemoveFriendConfirm}
+        onCancel={() => setConfirmRemove(null)}
+      />
     </div>
   );
 }

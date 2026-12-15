@@ -90,7 +90,9 @@ static const int* PST[6] = {
 };
 
 static int pstScore(int piece, int sqIdx, int colour, bool endgame) {
-    int idx = (colour == Board::WHITE) ? sqIdx : (56 - (sqIdx / 8) * 8 + (sqIdx % 8));
+    // PST arrays are laid out rank-8-first (row 0 = rank 8, row 7 = rank 1),
+    // while sqIdx has 0 = a1 (rank 1). Flip rank for White, direct for Black.
+    int idx = (colour == Board::WHITE) ? (56 - (sqIdx / 8) * 8 + (sqIdx % 8)) : sqIdx;
     if (piece == Board::KING)
         return endgame ? PST_KING_ENDGAME[idx] : PST_KING_MIDGAME[idx];
     return PST[piece][idx];

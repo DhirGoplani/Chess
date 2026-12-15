@@ -3,10 +3,10 @@ import { sql } from "../utils/connectDB.js";
 import jwt from "jsonwebtoken";
 
 const COOKIE_OPTIONS = {
-  httpOnly: true,          
-  secure: process.env.NODE_ENV === "production",  
-  sameSite: "strict",     
-  maxAge: 1 * 24 * 60 * 60 * 1000,  
+  httpOnly: true,
+  secure: process.env.NODE_ENV === "production",
+  sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+  maxAge: 2 * 24 * 60 * 60 * 1000,
 };
 
 export const login = async (req, res) => {

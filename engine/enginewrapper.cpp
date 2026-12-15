@@ -6,6 +6,8 @@ using namespace std;
 
 // Declared in search.cpp
 pair<string,string> getBestMove(Board&, int colour, int depth, int& promo);
+void clearGameHistory();
+void pushGamePosition(Board& board, int sideToMove);
 
 static const int DEPTH = 4;
 
@@ -56,6 +58,7 @@ static void engineReplies(Board& board, int engineColour, int humanColour){
         return;
     }
     board.makeMove(ef, et, promo);
+    pushGamePosition(board, humanColour);
     if(promo != -1) cout << "bestmove " << ef << " " << et << " " << promoChar(promo) << endl;
     else cout << "bestmove " << ef << " " << et << endl;
     cout.flush();
@@ -74,6 +77,8 @@ int main(){
     setvbuf(stdout, nullptr, _IONBF, 0);
     Board board;
     board.initialise();
+    clearGameHistory();
+    pushGamePosition(board, Board::WHITE);
     // Read which colour the engine plays from first line. Node sends: "engine black\n" or "engine white\n"
     string initLine;
     getline(cin, initLine);
@@ -88,6 +93,7 @@ int main(){
         int promo = -1;
         auto [f, t] = getBestMove(board, Board::WHITE, DEPTH, promo);
         board.makeMove(f, t, promo);
+        pushGamePosition(board, Board::BLACK);
         if(promo != -1)cout << "bestmove " << f << " " << t << " " << promoChar(promo) << endl;
         else{
             cout << "bestmove " << f << " " << t << endl;
@@ -109,6 +115,8 @@ int main(){
         if(cmd == "sync"){
             Board fresh;
             fresh.initialise();
+            clearGameHistory();
+            pushGamePosition(fresh, Board::WHITE);
             bool ok = true;
             int applied = 0;
             string mfrom, mto, mpromo;
@@ -117,6 +125,7 @@ int main(){
                 Move m = fresh.makeMove(mfrom, mto, promo);
                 if(m.piece == -1){ ok = false; break; }
                 applied++;
+                pushGamePosition(fresh, (applied % 2 == 0) ? Board::WHITE : Board::BLACK);
             }
             if(!ok){
                 cout << "error sync failed at move " << (applied + 1) << "\n";
@@ -160,6 +169,7 @@ int main(){
                 cout.flush();
                 continue;
             }
+            pushGamePosition(board, engineColour);
             // Check result after human move (is engine now in check/mate/stalemate?)
             if(!hasLegalMoves(board, engineColour)){
                 if(board.isInCheck(engineColour)) cout << "gameover checkmate\n";

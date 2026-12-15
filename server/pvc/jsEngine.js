@@ -35,11 +35,11 @@ function evaluateBoard(chess) {
       const piece = board[r][c];
       if (!piece) continue;
 
-      const sqIndex = r * 8 + c;
+      const pstIndex = piece.color === "w" ? r * 8 + c : (7 - r) * 8 + c;
       let val = PIECE_VALUES[piece.type] || 0;
 
-      if (piece.type === "p") val += PAWN_TABLE[sqIndex];
-      if (piece.type === "n") val += KNIGHT_TABLE[sqIndex];
+      if (piece.type === "p") val += PAWN_TABLE[pstIndex];
+      if (piece.type === "n") val += KNIGHT_TABLE[pstIndex];
 
       if (piece.color === "w") totalScore += val;
       else totalScore -= val;
@@ -51,7 +51,12 @@ function evaluateBoard(chess) {
 
 // Minimax with Alpha-Beta Pruning
 function minimax(chess, depth, alpha, beta, isMaximizing) {
-  if (depth === 0 || chess.isGameOver()) {
+  if (chess.isCheckmate()) {
+    // Side to move is checkmated: if white's turn, white lost (-score); if black's turn, black lost (+score)
+    return (chess.turn() === "w" ? -100000 - depth : 100000 + depth);
+  }
+  if (chess.isDraw()) return 0;
+  if (depth === 0) {
     return evaluateBoard(chess);
   }
 

@@ -1,7 +1,463 @@
 @import "tailwindcss";
 
-@import "tailwindcss";
+:root {
+  color-scheme: dark;
 
-html, body, #root {
-  background: #1a0e07;
+  --walnut-base: #241d17;
+  --walnut-deep: #18130f;
+  --charcoal-deep: #20211d;
+
+  --glass-primary: rgba(48, 40, 32, 0.7);
+  --glass-card: rgba(44, 36, 29, 0.56);
+  --glass-inset: rgba(29, 23, 18, 0.58);
+  --glass-nav: rgba(34, 27, 21, 0.74);
+  --glass-modal: rgba(42, 35, 28, 0.86);
+
+  --ivory: #f3ebdd;
+  --ivory-soft: rgba(243, 235, 221, 0.85);
+  --text-muted: #b8ad9d;
+  --text-faint: #8c8273;
+
+  --olive: #84966a;
+  --sage: #a6b58a;
+  --olive-deep: #5c6d47;
+  --gold: #c5a46d;
+  --danger: #c95b53;
+
+  --border-glass: rgba(243, 235, 221, 0.12);
+  --border-glass-strong: rgba(243, 235, 221, 0.22);
+
+  --board-light: #efe4ce;
+  --board-dark: #84966a;
+  --board-selected: #f2ce68;
+
+  --font-sans: "Inter", system-ui, -apple-system, sans-serif;
+  --font-heading: "Manrope", "Inter", system-ui, sans-serif;
+  --font-editorial: "Playfair Display", Georgia, serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  min-height: 100%;
+  background-color: var(--walnut-base);
+  color: var(--ivory);
+  font-family: var(--font-sans);
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+.font-heading {
+  font-family: var(--font-heading);
+}
+
+.font-editorial {
+  font-family: var(--font-editorial);
+  text-wrap: balance;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Differentiated Glassmorphism Surfaces */
+.cm-glass-nav {
+  background: var(--glass-nav);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  border-bottom: 1px solid rgba(243, 235, 221, 0.11);
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.28);
+}
+
+.cm-glass-primary {
+  background: var(--glass-primary);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid rgba(243, 235, 221, 0.14);
+  box-shadow:
+    0 12px 38px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(243, 235, 221, 0.08);
+}
+
+.cm-glass-card {
+  background: var(--glass-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(243, 235, 221, 0.11);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.22),
+    inset 0 1px 0 rgba(243, 235, 221, 0.06);
+  transition:
+    transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.26s ease,
+    background-color 0.26s ease,
+    box-shadow 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cm-glass-card-interactive:hover {
+    transform: translateY(-2px);
+    background: rgba(54, 45, 36, 0.66);
+    border-color: rgba(243, 235, 221, 0.2);
+    box-shadow:
+      0 16px 38px rgba(0, 0, 0, 0.3),
+      inset 0 1px 0 rgba(243, 235, 221, 0.1);
+  }
+}
+
+.cm-glass-inset {
+  background: var(--glass-inset);
+  border: 1px solid rgba(243, 235, 221, 0.09);
+}
+
+.cm-glass-modal {
+  background: var(--glass-modal);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(243, 235, 221, 0.16);
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.52),
+    inset 0 1px 0 rgba(243, 235, 221, 0.1);
+}
+
+.cm-glass-player {
+  background: rgba(44, 36, 29, 0.66);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(243, 235, 221, 0.11);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+  transition:
+    background-color 0.22s ease,
+    border-color 0.22s ease,
+    box-shadow 0.22s ease;
+}
+
+.cm-glass-player-active {
+  background: rgba(58, 52, 39, 0.8);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border: 1px solid rgba(132, 150, 106, 0.68);
+  box-shadow:
+    0 10px 28px rgba(0, 0, 0, 0.28),
+    inset 0 1px 0 rgba(243, 235, 221, 0.12);
+}
+
+.cm-btn {
+  transition:
+    transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease,
+    border-color 0.2s ease,
+    color 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cm-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .cm-btn:active:not(:disabled) {
+    transform: translateY(0) scale(0.988);
+  }
+}
+
+@layer base {
+  dialog {
+    margin: auto;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    max-height: calc(100dvh - 1.5rem);
+    opacity: 0;
+    transition-property: opacity, transform, display, overlay;
+    transition-duration: 0.26s;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+    transition-behavior: allow-discrete;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    dialog {
+      transform: scale(0.96) translateY(8px);
+    }
+  }
+
+  dialog[open] {
+    opacity: 1;
+    @starting-style {
+      opacity: 0;
+    }
+    @media (prefers-reduced-motion: no-preference) {
+      transform: scale(1) translateY(0);
+      @starting-style {
+        transform: scale(0.96) translateY(8px);
+      }
+    }
+  }
+
+  dialog:modal {
+    overscroll-behavior: contain;
+  }
+
+  dialog::backdrop {
+    overflow: hidden;
+    overscroll-behavior: contain;
+    background: rgba(18, 14, 10, 0.72);
+    backdrop-filter: blur(8px);
+    transition-property: background-color, display, overlay;
+    transition-duration: 0.26s;
+    transition-timing-function: ease-out;
+    transition-behavior: allow-discrete;
+  }
+
+  dialog[open]::backdrop {
+    @starting-style {
+      background: rgba(18, 14, 10, 0);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    dialog,
+    dialog::backdrop {
+      transition-duration: 0.1s;
+    }
+  }
+}
+
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+.cm-input {
+  width: 100%;
+  min-height: 44px;
+  font: inherit;
+  font-size: max(1rem, 0.9375rem);
+  background: rgba(29, 23, 18, 0.68);
+  border: 1px solid rgba(243, 235, 221, 0.12);
+  border-radius: 10px;
+  color: var(--ivory);
+  transition:
+    border-color 0.2s ease,
+    box-shadow 0.2s ease,
+    background-color 0.2s ease;
+}
+
+.cm-input::placeholder {
+  color: var(--text-faint);
+}
+
+.cm-input:focus {
+  outline: none;
+  background: rgba(34, 28, 22, 0.85);
+  border-color: var(--sage);
+  box-shadow: 0 0 0 3px rgba(132, 150, 106, 0.25);
+}
+
+.cm-input:is(:user-invalid, .user-invalid-fallback) {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 3px rgba(201, 91, 83, 0.22);
+}
+
+.cm-input:is(:user-valid) {
+  border-color: rgba(166, 181, 138, 0.65);
+}
+
+/* Semantic <progress> bar styling for Full Game Analysis */
+.cm-progress {
+  appearance: none;
+  border: 0 solid;
+  overflow: clip;
+  border-radius: 1e5px;
+  background: rgba(29, 23, 18, 0.72);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+
+.cm-progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.cm-progress::-webkit-progress-value {
+  background: linear-gradient(90deg, var(--olive) 0%, var(--gold) 100%);
+  border-radius: 1e5px;
+  transition: inline-size 0.25s ease-out;
+}
+
+.cm-progress::-moz-progress-bar {
+  background: linear-gradient(90deg, var(--olive) 0%, var(--gold) 100%);
+  border-radius: 1e5px;
+  transition: inline-size 0.25s ease-out;
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(184, 173, 157, 0.24);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(184, 173, 157, 0.42);
+}
+
+.layout-isolated {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 260px auto 520px;
+}
+
+@supports not (content-visibility: auto) {
+  .layout-isolated {
+    contain: layout style paint;
+  }
+}
+
+/* Compositor-only ambient lounge & UI animations */
+@media (prefers-reduced-motion: no-preference) {
+  .cm-orb-gold {
+    animation: loungeOrbGold 28s ease-in-out infinite alternate;
+  }
+  .cm-orb-olive {
+    animation: loungeOrbOlive 32s ease-in-out infinite alternate;
+  }
+  .cm-orb-ivory {
+    animation: loungeOrbIvory 24s ease-in-out infinite alternate;
+  }
+  .cm-light-reflection {
+    animation: loungeReflection 30s ease-in-out infinite alternate;
+  }
+  .cm-float-knight {
+    animation: loungeFloatA 22s ease-in-out infinite alternate;
+  }
+  .cm-float-king {
+    animation: loungeFloatB 26s ease-in-out infinite alternate;
+  }
+  .cm-page-enter {
+    animation: pageFadeUp 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
+@keyframes loungeOrbGold {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(6vw, 5vh, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(11vw, 2vh, 0) scale(0.96);
+  }
+}
+
+@keyframes loungeOrbOlive {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-7vw, -5vh, 0) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-3vw, -10vh, 0) scale(0.95);
+  }
+}
+
+@keyframes loungeOrbIvory {
+  0% {
+    transform: translate3d(-4vw, 2vh, 0) scale(0.95);
+  }
+  100% {
+    transform: translate3d(5vw, -4vh, 0) scale(1.05);
+  }
+}
+
+@keyframes loungeReflection {
+  0% {
+    transform: translate3d(-8%, -4%, 0);
+  }
+  100% {
+    transform: translate3d(8%, 4%, 0);
+  }
+}
+
+@keyframes loungeFloatA {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(-3deg);
+  }
+  100% {
+    transform: translate3d(-14px, -22px, 0) rotate(2deg);
+  }
+}
+
+@keyframes loungeFloatB {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(4deg);
+  }
+  100% {
+    transform: translate3d(16px, 20px, 0) rotate(-2deg);
+  }
+}
+
+@keyframes pageFadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes fadeUp {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 10px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -6px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes pieceSlideFrom {
+  from {
+    transform: translate3d(var(--slide-x, 0px), var(--slide-y, 0px), 0);
+  }
+  to {
+    transform: translate3d(0, 0, 0);
+  }
 }

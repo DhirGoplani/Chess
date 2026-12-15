@@ -1,610 +1,272 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { getApiUrl } from "../utils/apiUrl";
-import Logo from "../components/Logo";
+import Navbar from "../components/Navbar";
 import LoadingScreen from "../components/LoadingScreen";
+import { getApiUrl } from "../utils/apiUrl";
+import { IconHistory } from "../components/Icons";
 
 export default function History() {
   const navigate = useNavigate();
-  
-  // Instant load from sessionStorage cache if available (0ms delay!)
-  const [games, setGames] = useState(() => {
-    try {
-      const cached = sessionStorage.getItem("cached_history");
-      return cached ? JSON.parse(cached) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [games, setGames] = useState([]);
+  const [summary, setSummary] = useState({ total: 0, wins: 0, losses: 0, draws: 0 });
+  const [loading, setLoading] = useState(true);
+  const [formatFilter, setFormatFilter] = useState("all");
+  const [resultFilter, setResultFilter] = useState("all");
 
-  const [loading, setLoading] = useState(() => games.length === 0);
-  const [hoveredId, setHoveredId] = useState(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  
   const token = localStorage.getItem("token");
-  const user = JSON.parse(localStorage.getItem("user") || "{}");
 
   useEffect(() => {
-    const fetchHistory = async () => {
-      try {
-        const res = await fetch(`${getApiUrl()}/api/games/history`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await res.json();
-        if (data.games) {
-          setGames(data.games);
-          sessionStorage.setItem("cached_history", JSON.stringify(data.games));
+    const controller = new AbortController();
+    const params = new URLSearchParams();
+    if (formatFilter !== "all") params.set("format", formatFilter);
+    if (resultFilter !== "all") params.set("result", resultFilter);
+
+    fetch(`${getApiUrl()}/api/games/history?${params.toString()}`, {
+      headers: { Authorization: `Bearer ${token}` },
+      credentials: "include",
+      signal: controller.signal,
+    })
+      .then((res) => (res.ok ? res.json() : Promise.reject()))
+      .then((data) => {
+        setGames(data.games || []);
+        if (data.summary) setSummary(data.summary);
+        if (formatFilter === "all" && resultFilter === "all") {
+          sessionStorage.setItem("cached_history", JSON.stringify(data.games || []));
         }
-      } catch (err) {
-        console.error("Failed to fetch history:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchHistory();
-  }, []);
+      })
+      .catch(() => {})
+      .finally(() => setLoading(false));
+
+    return () => controller.abort();
+  }, [token, formatFilter, resultFilter]);
 
   const formatDate = (ts) =>
-    new Date(ts).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    new Date(ts).toLocaleDateString("en-US", {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
 
-  const resultColor = (result) => {
-    if (result === "win") return "#81b64c";
-    if (result === "loss") return "#e53935";
-    return "#c4a35a";
-  };
-
-  const resultLabel = (result) => {
-    if (result === "win") return "Win";
-    if (result === "loss") return "Loss";
-    return "Draw";
-  };
-
-  const resultIcon = (result) => {
-    if (result === "win") return "✓";
-    if (result === "loss") return "✕";
-    return "=";
+  const badgeClass = (res) => {
+    if (res === "win") return "bg-[#84966A]/22 text-[#A6B58A] border-[#84966A]/45";
+    if (res === "loss") return "bg-[#C95B53]/16 text-[#E8968F] border-[#C95B53]/45";
+    return "bg-[#C5A46D]/16 text-[#C5A46D] border-[#C5A46D]/45";
   };
 
   if (loading && games.length === 0) {
-    return <LoadingScreen message="Fetching match history..." />;
+    return <LoadingScreen message="Loading match history..." />;
   }
 
+  const winRate =
+    summary.total > 0 ? Math.round((summary.wins / summary.total) * 100) : 0;
+
   return (
-    <div style={s.root}>
-      <GridStyles />
-      
-      {/* Background */}
-      <div style={s.vignette} />
+    <div className="min-h-screen bg-transparent text-[#F3EBDD] flex flex-col">
+      <Navbar />
 
-      {/* NAVBAR */}
-      <nav style={s.nav}>
-        <div style={s.navLogo} className="cursor-pointer" onClick={() => navigate("/home")}>
-          <Logo size={36} />
-        </div>
-        <div style={s.navRight} className="nav-right-el">
-          <button style={s.navBtn} onClick={() => navigate("/home")}>
-            Home
-          </button>
-          <button style={{ ...s.navBtn, borderColor: "#81b64c", color: "#81b64c" }} 
-            onClick={() => navigate("/home")}>
-            Play Now
-          </button>
-        </div>
-        <button style={s.hamburger} className="hamburger-el" onClick={() => setMenuOpen(v => !v)}>
-          {menuOpen ? "✕" : "☰"}
-        </button>
-      </nav>
-
-      {menuOpen && (
-        <div style={s.mobileMenu}>
-          <button style={s.mobileMenuBtn} onClick={() => { navigate("/home"); setMenuOpen(false); }}>
-            Home
-          </button>
-          <button style={s.mobileMenuBtn} onClick={() => { navigate("/home"); setMenuOpen(false); }}>
-            Play Now
-          </button>
-        </div>
-      )}
-
-      <div style={s.content}>
-        {/* HERO */}
-        <div style={s.hero}>
-          <h1 style={s.title}>Game History</h1>
-          <p style={s.subtitle}>{user.username}'s recent matches</p>
-        </div>
-
-        {loading && (
-          <div style={s.loadingState}>
-            <div style={s.spinner} />
-            <p style={s.loadingText}>Loading your games...</p>
+      <main className="cm-page-enter w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+        {/* Header + Summary */}
+        <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+          <div>
+            <h1 className="font-editorial text-2xl sm:text-3xl font-bold tracking-tight text-[#F3EBDD]">
+              Match History
+            </h1>
+            <p className="text-xs text-[#B8AD9D] mt-1">
+              Review your completed games and inspect every move on the analysis board
+            </p>
           </div>
-        )}
 
-        {!loading && games.length === 0 && (
-          <div style={s.emptyState}>
-            <div style={s.emptyIcon}>♟</div>
-            <h2 style={s.emptyTitle}>No Games Yet</h2>
-            <p style={s.emptyDesc}>Play your first game and it'll appear here</p>
-            <button style={s.emptyBtn} onClick={() => navigate("/home")}>
-              Start Playing →
+          <div className="grid grid-cols-4 gap-2">
+            {[
+              { label: "Total", val: summary.total, color: "text-[#F3EBDD]" },
+              { label: "Wins", val: summary.wins, color: "text-[#A6B58A]" },
+              { label: "Draws", val: summary.draws, color: "text-[#C5A46D]" },
+              { label: "Win %", val: `${winRate}%`, color: "text-[#F3EBDD]" },
+            ].map((s) => (
+              <div
+                key={s.label}
+                className="px-3.5 py-2.5 rounded-xl cm-glass-card text-center"
+              >
+                <div className={`font-mono-num text-base font-bold ${s.color}`}>{s.val}</div>
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#B8AD9D] mt-0.5">
+                  {s.label}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* Filters */}
+        <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl cm-glass-card">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {["all", "bullet", "blitz", "rapid"].map((f) => (
+              <button
+                key={f}
+                type="button"
+                onClick={() => setFormatFilter(f)}
+                className={`cm-btn px-3 py-1.5 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
+                  formatFilter === f
+                    ? "bg-[#84966A]/24 text-[#A6B58A] border border-[#84966A]/55"
+                    : "text-[#B8AD9D] hover:text-[#F3EBDD] hover:bg-[#F3EBDD]/[0.06] border border-transparent"
+                }`}
+              >
+                {f}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 flex-wrap">
+            {["all", "win", "draw", "loss"].map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => setResultFilter(r)}
+                className={`cm-btn px-3 py-1.5 rounded-lg text-xs font-semibold capitalize cursor-pointer ${
+                  resultFilter === r
+                    ? "cm-glass-inset text-[#F3EBDD] border-[#F3EBDD]/24"
+                    : "text-[#B8AD9D] hover:text-[#F3EBDD] hover:bg-[#F3EBDD]/[0.06] border border-transparent"
+                }`}
+              >
+                {r === "all" ? "All Results" : r}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Empty State */}
+        {games.length === 0 ? (
+          <div className="rounded-2xl cm-glass-primary p-12 text-center space-y-3">
+            <div className="w-12 h-12 rounded-xl cm-glass-inset text-[#C5A46D] flex items-center justify-center mx-auto">
+              <IconHistory size={22} />
+            </div>
+            <h2 className="font-heading text-lg font-bold text-[#F3EBDD]">No matches found</h2>
+            <p className="text-xs text-[#B8AD9D]">
+              {formatFilter !== "all" || resultFilter !== "all"
+                ? "Try clearing your filters to see more games."
+                : "Play a ranked or friend match to start building your history."}
+            </p>
+            <button
+              type="button"
+              onClick={() => navigate("/home")}
+              className="cm-btn mt-2 px-5 py-2.5 rounded-xl bg-[#84966A] hover:bg-[#A6B58A] text-[#241D17] font-bold text-xs cursor-pointer"
+            >
+              Play a Match →
             </button>
           </div>
-        )}
-
-        {!loading && games.length > 0 && (
+        ) : (
           <>
             {/* Desktop Table */}
-            <div style={s.tableContainer} className="table-desktop">
-              <div style={s.tableHeader}>
-                <span>Result</span>
-                <span>Opponent</span>
-                <span>Format</span>
-                <span>Rating</span>
-                <span>Date</span>
-                <span></span>
-              </div>
-
-              {games.map((g, idx) => (
-                <div
-                  key={g.game_id}
-                  style={{
-                    ...s.tableRow,
-                    borderColor: hoveredId === g.game_id ? resultColor(g.result) + "44" : "rgba(196,163,90,0.1)",
-                    boxShadow: hoveredId === g.game_id ? `0 0 0 1px ${resultColor(g.result)}22` : "none",
-                    animation: `fadeUp 0.4s ease both ${0.05 * idx}s`,
-                  }}
-                  onMouseEnter={() => setHoveredId(g.game_id)}
-                  onMouseLeave={() => setHoveredId(null)}
-                >
-                  <span style={{ ...s.resultBadge, background: resultColor(g.result) + "20", color: resultColor(g.result) }}>
-                    {resultIcon(g.result)} {resultLabel(g.result)}
-                  </span>
-                  <span style={s.opponent}>
-                    <span style={s.colorIcon}>{g.user_colour === "white" ? "♔" : "♚"}</span>
-                    {g.opponent_username}
-                  </span>
-                  <span style={s.format}>{g.game_type}</span>
-                  <span style={s.rating}>
-                    <span style={{ color: g.rating_change >= 0 ? "#81b64c" : "#e53935" }}>
-                      {g.rating_change >= 0 ? "+" : ""}{g.rating_change}
-                    </span>
-                    <span style={s.ratingAfter}>{g.rating_after}</span>
-                  </span>
-                  <span style={s.date}>{formatDate(g.ended_at)}</span>
-                  <button
-                    style={s.analyzeBtn}
-                    onClick={() => navigate(`/analysis/${g.game_id}`)}
-                  >
-                    →
-                  </button>
-                </div>
-              ))}
+            <div className="hidden md:block rounded-2xl cm-glass-primary overflow-hidden">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-[#241D17]/65 text-[11px] font-bold uppercase tracking-wider text-[#B8AD9D] border-b border-[#F3EBDD]/12">
+                  <tr>
+                    <th className="py-3.5 px-5">Result</th>
+                    <th className="py-3.5 px-4">Opponent</th>
+                    <th className="py-3.5 px-4">Format</th>
+                    <th className="py-3.5 px-4">Rating</th>
+                    <th className="py-3.5 px-4">Date</th>
+                    <th className="py-3.5 px-5 text-right">Review</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F3EBDD]/10">
+                  {games.map((g) => (
+                    <tr
+                      key={g.game_id}
+                      onClick={() => navigate(`/analysis/${g.game_id}`)}
+                      className="hover:bg-[#F3EBDD]/[0.05] transition-colors cursor-pointer"
+                    >
+                      <td className="py-3.5 px-5">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-1 rounded-lg text-[11px] font-bold uppercase border ${badgeClass(
+                            g.result
+                          )}`}
+                        >
+                          {g.result}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4">
+                        <div className="flex items-center gap-2 font-semibold text-[#F3EBDD]">
+                          <span className="text-sm text-[#F3EBDD]">
+                            {g.user_colour === "white" ? "♔" : "♚"}
+                          </span>
+                          <span>{g.opponent_username}</span>
+                        </div>
+                      </td>
+                      <td className="py-3.5 px-4 capitalize text-[#F3EBDD]/90 font-medium">
+                        {g.game_type}
+                      </td>
+                      <td className="py-3.5 px-4 font-mono-num">
+                        <span
+                          className={`font-bold ${
+                            g.rating_change >= 0 ? "text-[#A6B58A]" : "text-[#E8968F]"
+                          }`}
+                        >
+                          {g.rating_change >= 0 ? `+${g.rating_change}` : g.rating_change}
+                        </span>
+                        <span className="text-[#B8AD9D] ml-2">({g.rating_after})</span>
+                      </td>
+                      <td className="py-3.5 px-4 text-[#B8AD9D]">{formatDate(g.ended_at)}</td>
+                      <td className="py-3.5 px-5 text-right">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            navigate(`/analysis/${g.game_id}`);
+                          }}
+                          className="cm-btn px-3 py-1.5 rounded-lg cm-glass-inset hover:border-[#84966A]/65 hover:text-[#A6B58A] text-[#F3EBDD] font-semibold cursor-pointer"
+                        >
+                          Analyze →
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
 
             {/* Mobile Cards */}
-            <div style={s.cardContainer} className="table-mobile">
-              {games.map((g, idx) => (
-                <div
+            <div className="md:hidden space-y-2.5">
+              {games.map((g) => (
+                <button
                   key={g.game_id}
-                  style={{
-                    ...s.gameCard,
-                    borderLeftColor: resultColor(g.result),
-                    animation: `fadeUp 0.4s ease both ${0.05 * idx}s`,
-                  }}
+                  type="button"
                   onClick={() => navigate(`/analysis/${g.game_id}`)}
+                  className="cm-btn w-full text-left p-4 rounded-2xl cm-glass-card hover:border-[#F3EBDD]/24 flex items-center justify-between gap-3 cursor-pointer"
                 >
-                  <div style={s.cardTop}>
-                    <div style={s.cardResult}>
-                      <div style={{ ...s.resultIcon, background: resultColor(g.result) + "20", color: resultColor(g.result) }}>
-                        {resultIcon(g.result)}
+                  <div className="flex items-center gap-3 min-w-0">
+                    <span
+                      className={`px-2.5 py-1 rounded-lg text-[10px] font-bold uppercase border shrink-0 ${badgeClass(
+                        g.result
+                      )}`}
+                    >
+                      {g.result}
+                    </span>
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[#F3EBDD] truncate">
+                        {g.user_colour === "white" ? "♔" : "♚"} {g.opponent_username}
                       </div>
-                      <div>
-                        <div style={{ ...s.cardResultLabel, color: resultColor(g.result) }}>
-                          {resultLabel(g.result)}
-                        </div>
-                        <div style={s.cardDate}>{formatDate(g.ended_at)}</div>
+                      <div className="text-[11px] text-[#B8AD9D] capitalize mt-0.5">
+                        {g.game_type} · {formatDate(g.ended_at)}
                       </div>
                     </div>
-                    <span style={s.cardArrow}>→</span>
                   </div>
 
-                  <div style={s.cardDivider} />
-
-                  <div style={s.cardDetails}>
-                    <div style={s.cardDetailRow}>
-                      <span style={s.cardLabel}>vs</span>
-                      <span style={s.cardValue}>
-                        <span style={s.colorIcon}>{g.user_colour === "white" ? "♔" : "♚"}</span>
-                        {g.opponent_username}
-                      </span>
+                  <div className="text-right shrink-0 font-mono-num">
+                    <div
+                      className={`text-xs font-bold ${
+                        g.rating_change >= 0 ? "text-[#A6B58A]" : "text-[#E8968F]"
+                      }`}
+                    >
+                      {g.rating_change >= 0 ? `+${g.rating_change}` : g.rating_change}
                     </div>
-                    <div style={s.cardDetailRow}>
-                      <span style={s.cardLabel}>Format</span>
-                      <span style={s.cardValue}>{g.game_type}</span>
-                    </div>
-                    <div style={s.cardDetailRow}>
-                      <span style={s.cardLabel}>Rating</span>
-                      <span style={s.cardValue}>
-                        <span style={{ color: g.rating_change >= 0 ? "#81b64c" : "#e53935", fontWeight: 600 }}>
-                          {g.rating_change >= 0 ? "+" : ""}{g.rating_change}
-                        </span>
-                        <span style={s.ratingAfter}>{g.rating_after}</span>
-                      </span>
-                    </div>
+                    <div className="text-[11px] text-[#B8AD9D]">{g.rating_after}</div>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           </>
         )}
-      </div>
-
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700&family=DM+Sans:wght@300;400;500;600&display=swap');
-        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-        
-        @keyframes fadeUp { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:translateY(0); } }
-        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
-
-        @media (min-width: 769px) {
-          .table-mobile { display: none !important; }
-          .hamburger-el { display: none !important; }
-          .nav-right-el { display: flex !important; }
-        }
-
-        @media (max-width: 768px) {
-          .table-desktop { display: none !important; }
-          .nav-right-el { display: none !important; }
-          .hamburger-el { display: flex !important; }
-        }
-      `}</style>
+      </main>
     </div>
   );
 }
-
-const s = {
-  root: { 
-    minHeight: "100vh", 
-    background: "#1a0e07", 
-    fontFamily: "'DM Sans', sans-serif",
-    position: "relative",
-    overflow: "hidden"
-  },
-  vignette: { 
-    position: "fixed", 
-    inset: 0, 
-    background: "radial-gradient(ellipse at center, transparent 20%, #1a0e07 80%)", 
-    pointerEvents: "none" 
-  },
-
-  // NAVBAR
-  nav: { 
-    position: "relative", 
-    zIndex: 20, 
-    display: "flex", 
-    justifyContent: "space-between", 
-    alignItems: "center", 
-    padding: "16px 24px", 
-    borderBottom: "1px solid rgba(196,163,90,0.12)", 
-    background: "rgba(26,14,7,0.85)", 
-    backdropFilter: "blur(12px)" 
-  },
-  navLogo: { 
-    display: "flex", 
-    alignItems: "center", 
-    gap: "8px" 
-  },
-  logoIcon: { 
-    fontSize: "1.5rem", 
-    color: "#81b64c", 
-    filter: "drop-shadow(0 0 8px rgba(129,182,76,0.5))" 
-  },
-  logoText: { 
-    fontFamily: "'Playfair Display', serif", 
-    fontSize: "1.25rem", 
-    fontWeight: 700, 
-    color: "#f0e6d3" 
-  },
-  navRight: { 
-    display: "flex", 
-    alignItems: "center", 
-    gap: "12px" 
-  },
-  navBtn: { 
-    padding: "7px 16px", 
-    background: "transparent", 
-    border: "1px solid rgba(196,163,90,0.25)", 
-    borderRadius: "4px", 
-    color: "#8a7055", 
-    fontSize: "0.82rem", 
-    cursor: "pointer",
-    fontFamily: "'DM Sans', sans-serif",
-    fontWeight: 500,
-    transition: "all 0.2s ease"
-  },
-  hamburger: { 
-    display: "none", 
-    background: "transparent", 
-    border: "none", 
-    color: "#c4a882", 
-    fontSize: "1.4rem", 
-    cursor: "pointer", 
-    padding: "4px"
-  },
-  mobileMenu: { 
-    position: "relative", 
-    zIndex: 19, 
-    background: "rgba(44,26,14,0.95)", 
-    borderBottom: "1px solid rgba(196,163,90,0.15)", 
-    padding: "12px", 
-    display: "flex", 
-    flexDirection: "column", 
-    gap: "8px"
-  },
-  mobileMenuBtn: { 
-    padding: "10px 16px", 
-    background: "rgba(196,163,90,0.1)", 
-    border: "1px solid rgba(196,163,90,0.2)", 
-    borderRadius: "4px", 
-    color: "#c4a882", 
-    fontSize: "0.9rem", 
-    cursor: "pointer",
-    fontFamily: "'DM Sans', sans-serif",
-    fontWeight: 500
-  },
-
-  // CONTENT
-  content: { 
-    position: "relative", 
-    zIndex: 10, 
-    maxWidth: "1000px", 
-    margin: "0 auto", 
-    padding: "0 16px 80px" 
-  },
-
-  // HERO
-  hero: { 
-    textAlign: "center", 
-    padding: "48px 0 32px", 
-    animation: "fadeUp 0.5s ease both" 
-  },
-  title: { 
-    fontFamily: "'Playfair Display', serif", 
-    fontSize: "2.4rem", 
-    fontWeight: 700, 
-    color: "#f0e6d3", 
-    marginBottom: "6px" 
-  },
-  subtitle: { 
-    fontSize: "0.9rem", 
-    color: "#8a7055" 
-  },
-
-  // LOADING
-  loadingState: { 
-    display: "flex", 
-    flexDirection: "column", 
-    alignItems: "center", 
-    justifyContent: "center", 
-    padding: "80px 24px", 
-    gap: "16px"
-  },
-  spinner: { 
-    width: "40px", 
-    height: "40px", 
-    border: "2px solid rgba(196,163,90,0.2)", 
-    borderTop: "2px solid #81b64c", 
-    borderRadius: "50%", 
-    animation: "spin 1s linear infinite"
-  },
-  loadingText: { 
-    color: "#8a7055", 
-    fontSize: "0.9rem"
-  },
-
-  // EMPTY STATE
-  emptyState: { 
-    textAlign: "center", 
-    padding: "60px 24px", 
-    display: "flex", 
-    flexDirection: "column", 
-    alignItems: "center", 
-    gap: "16px",
-    animation: "fadeUp 0.5s ease both"
-  },
-  emptyIcon: { 
-    fontSize: "3.5rem", 
-    opacity: 0.5
-  },
-  emptyTitle: { 
-    fontFamily: "'Playfair Display', serif", 
-    fontSize: "1.5rem", 
-    fontWeight: 700, 
-    color: "#f0e6d3"
-  },
-  emptyDesc: { 
-    fontSize: "0.9rem", 
-    color: "#8a7055", 
-    marginBottom: "8px"
-  },
-  emptyBtn: { 
-    padding: "12px 32px", 
-    background: "#81b64c", 
-    border: "none", 
-    borderRadius: "4px", 
-    color: "#0d1f05", 
-    fontWeight: 700, 
-    cursor: "pointer",
-    fontFamily: "'DM Sans', sans-serif",
-    fontSize: "0.9rem",
-    transition: "all 0.2s ease",
-    marginTop: "8px"
-  },
-
-  // DESKTOP TABLE
-  tableContainer: { 
-    display: "flex", 
-    flexDirection: "column", 
-    gap: "8px",
-    animation: "fadeUp 0.55s ease both"
-  },
-  tableHeader: { 
-    display: "grid", 
-    gridTemplateColumns: "100px 1fr 100px 120px 120px 50px", 
-    gap: "12px", 
-    padding: "10px 16px", 
-    fontSize: "0.7rem", 
-    color: "#8a7055", 
-    textTransform: "uppercase", 
-    letterSpacing: "0.08em", 
-    fontWeight: 600,
-    marginBottom: "8px"
-  },
-  tableRow: { 
-    display: "grid", 
-    gridTemplateColumns: "100px 1fr 100px 120px 120px 50px", 
-    gap: "12px", 
-    padding: "14px 16px", 
-    background: "rgba(44,26,14,0.85)", 
-    border: "1px solid rgba(196,163,90,0.1)", 
-    borderRadius: "6px", 
-    alignItems: "center", 
-    fontSize: "0.9rem",
-    backdropFilter: "blur(8px)",
-    cursor: "pointer",
-    transition: "all 0.25s ease"
-  },
-  resultBadge: { 
-    padding: "6px 12px", 
-    borderRadius: "4px", 
-    fontWeight: 700, 
-    fontSize: "0.85rem"
-  },
-  opponent: { 
-    color: "#f0e6d3", 
-    fontWeight: 500,
-    display: "flex",
-    alignItems: "center",
-    gap: "6px"
-  },
-  format: { 
-    color: "#8a7055", 
-    textTransform: "capitalize"
-  },
-  rating: { 
-    display: "flex", 
-    gap: "6px",
-    alignItems: "center"
-  },
-  ratingAfter: { 
-    color: "#8a7055", 
-    fontSize: "0.82rem"
-  },
-  date: { 
-    color: "#8a7055", 
-    fontSize: "0.85rem"
-  },
-  analyzeBtn: { 
-    background: "transparent", 
-    border: "none", 
-    color: "#c4a35a", 
-    fontSize: "1.1rem", 
-    cursor: "pointer",
-    transition: "all 0.2s ease",
-    padding: "4px 8px"
-  },
-
-  // MOBILE CARDS
-  cardContainer: { 
-    display: "flex", 
-    flexDirection: "column", 
-    gap: "12px"
-  },
-  gameCard: { 
-    background: "rgba(44,26,14,0.85)", 
-    border: "1px solid rgba(196,163,90,0.15)", 
-    borderLeft: "3px solid #81b64c",
-    borderRadius: "8px", 
-    padding: "16px", 
-    backdropFilter: "blur(8px)",
-    cursor: "pointer",
-    transition: "all 0.2s ease"
-  },
-  cardTop: { 
-    display: "flex", 
-    justifyContent: "space-between", 
-    alignItems: "center",
-    marginBottom: "12px"
-  },
-  cardResult: { 
-    display: "flex", 
-    alignItems: "center", 
-    gap: "12px"
-  },
-  resultIcon: { 
-    width: "40px", 
-    height: "40px", 
-    borderRadius: "6px", 
-    display: "flex", 
-    alignItems: "center", 
-    justifyContent: "center", 
-    fontWeight: 700,
-    fontSize: "1.2rem"
-  },
-  cardResultLabel: { 
-    fontFamily: "'Playfair Display', serif", 
-    fontSize: "1rem", 
-    fontWeight: 700
-  },
-  cardDate: { 
-    fontSize: "0.75rem", 
-    color: "#8a7055", 
-    marginTop: "2px"
-  },
-  cardArrow: { 
-    fontSize: "1.2rem", 
-    color: "#c4a35a"
-  },
-  cardDivider: { 
-    height: "1px", 
-    background: "rgba(196,163,90,0.1)", 
-    marginBottom: "12px"
-  },
-  cardDetails: { 
-    display: "flex", 
-    flexDirection: "column", 
-    gap: "10px"
-  },
-  cardDetailRow: { 
-    display: "flex", 
-    justifyContent: "space-between", 
-    alignItems: "center"
-  },
-  cardLabel: { 
-    fontSize: "0.75rem", 
-    color: "#8a7055", 
-    textTransform: "uppercase",
-    fontWeight: 600,
-    letterSpacing: "0.08em"
-  },
-  cardValue: { 
-    color: "#f0e6d3", 
-    fontSize: "0.9rem",
-    display: "flex",
-    alignItems: "center",
-    gap: "6px"
-  },
-  colorIcon: { 
-    fontSize: "0.95rem"
-  },
-};
-
-const GridStyles = () => (
-  <style>{`
-    @media (max-width: 768px) {
-      [style*="gridTemplateColumns"] {
-        grid-template-columns: 1fr !important;
-      }
-    }
-  `}</style>
-);

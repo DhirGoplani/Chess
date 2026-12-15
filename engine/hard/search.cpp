@@ -16,9 +16,26 @@ static chrono::steady_clock::time_point g_searchStart;
 static int   g_timeLimitMs = 3000;
 static bool  g_timesUp     = false;
 
-static const int MAX_PLY = 64;
+static const int MAX_PLY        = 64;
+static const int MATE_SCORE     = 100'000;
+static const int MATE_THRESHOLD = 90'000;
 static Move32 g_killers[MAX_PLY][2];
 static int g_history[2][64][64];
+static int g_rootColour = Board::WHITE;
+static uint64_t g_searchKeys[MAX_PLY];
+static vector<uint64_t> g_gameHistory;
+
+static inline int scoreToTT(int score, int ply) {
+    if (score >  MATE_THRESHOLD) return score + ply;
+    if (score < -MATE_THRESHOLD) return score - ply;
+    return score;
+}
+
+static inline int scoreFromTT(int score, int ply) {
+    if (score >  MATE_THRESHOLD) return score - ply;
+    if (score < -MATE_THRESHOLD) return score + ply;
+    return score;
+}
 
 static void clearSearchTables() {
     g_timesUp = false;
@@ -82,35 +99,32 @@ static vector<SMove> generateLegalMoves(Board& board, int colour, bool capturesO
                     for (int i = 0; i < 2; i++)
                         for (int j = 0; j < 6; j++)
                             ap |= board.pieces[i][j];
-                    if (colour == Board::WHITE) {
+                    bool inCheckNow = board.isInCheck(colour);
+                    if (!inCheckNow && colour == Board::WHITE) {
                         if (board.castlingRights.WhiteKingSide
-                            && !(ap & (StringToBB("f1") | StringToBB("g1")))) {
-                            Move tmp = board.makeMove("e1", "f1");
-                            bool safe = !board.isInCheck(Board::WHITE);
-                            board.unmakeMove(tmp);
-                            if (safe) targets |= StringToBB("g1");
+                            && !(ap & (StringToBB("f1") | StringToBB("g1")))
+                            && !board.isSquareAttacked(sqToIdx("f1"), Board::WHITE)
+                            && !board.isSquareAttacked(sqToIdx("g1"), Board::WHITE)) {
+                            targets |= StringToBB("g1");
                         }
                         if (board.castlingRights.WhiteQueenSide
-                            && !(ap & (StringToBB("b1") | StringToBB("c1") | StringToBB("d1")))) {
-                            Move tmp = board.makeMove("e1", "d1");
-                            bool safe = !board.isInCheck(Board::WHITE);
-                            board.unmakeMove(tmp);
-                            if (safe) targets |= StringToBB("c1");
+                            && !(ap & (StringToBB("b1") | StringToBB("c1") | StringToBB("d1")))
+                            && !board.isSquareAttacked(sqToIdx("d1"), Board::WHITE)
+                            && !board.isSquareAttacked(sqToIdx("c1"), Board::WHITE)) {
+                            targets |= StringToBB("c1");
                         }
-                    } else {
+                    } else if (!inCheckNow) {
                         if (board.castlingRights.BlackKingSide
-                            && !(ap & (StringToBB("f8") | StringToBB("g8")))) {
-                            Move tmp = board.makeMove("e8", "f8");
-                            bool safe = !board.isInCheck(Board::BLACK);
-                            board.unmakeMove(tmp);
-                            if (safe) targets |= StringToBB("g8");
+                            && !(ap & (StringToBB("f8") | StringToBB("g8")))
+                            && !board.isSquareAttacked(sqToIdx("f8"), Board::BLACK)
+                            && !board.isSquareAttacked(sqToIdx("g8"), Board::BLACK)) {
+                            targets |= StringToBB("g8");
                         }
                         if (board.castlingRights.BlackQueenSide
-                            && !(ap & (StringToBB("b8") | StringToBB("c8") | StringToBB("d8")))) {
-                            Move tmp = board.makeMove("e8", "d8");
-                            bool safe = !board.isInCheck(Board::BLACK);
-                            board.unmakeMove(tmp);
-                            if (safe) targets |= StringToBB("c8");
+                            && !(ap & (StringToBB("b8") | StringToBB("c8") | StringToBB("d8")))
+                            && !board.isSquareAttacked(sqToIdx("d8"), Board::BLACK)
+                            && !board.isSquareAttacked(sqToIdx("c8"), Board::BLACK)) {
+                            targets |= StringToBB("c8");
                         }
                     }
                     break;
@@ -214,11 +228,15 @@ static void updateHistory(int colour, Move32 m, int depth) {
     }
 }
 
-static int quiescence(Board& board, int alpha, int beta, int colour) {
+static int quiescence(Board& board, int alpha, int beta, int colour, int ply, int qPly = 0) {
     if (timeUp()) return evaluate(board);
 
     bool inCheck = board.isInCheck(colour);
     int standPat = evaluate(board);
+
+    if (qPly >= 16) {
+        return standPat;
+    }
 
     if (!inCheck) {
         if (colour == Board::WHITE) {
@@ -230,7 +248,13 @@ static int quiescence(Board& board, int alpha, int beta, int colour) {
         }
     }
 
-    vector<SMove> moves = generateLegalMoves(board, colour, true);
+    // When in check, search ALL legal evasions rather than captures-only so checkmate
+    // is accurately distinguished from quiet evasions instead of returning INT_MAX/INT_MIN.
+    vector<SMove> moves = generateLegalMoves(board, colour, !inCheck);
+    if (inCheck && moves.empty()) {
+        return (colour == Board::WHITE) ? (-MATE_SCORE + ply) : (MATE_SCORE - ply);
+    }
+
     Move32 noTT;
     scoreMoves(board, moves, colour, MAX_PLY - 1, noTT);
 
@@ -256,7 +280,7 @@ static int quiescence(Board& board, int alpha, int beta, int colour) {
         int    promo  = sm.m.promo();
 
         Move mv    = board.makeMove(fromSq, toSq, promo);
-        int  score = quiescence(board, alpha, beta, 1 - colour);
+        int  score = quiescence(board, alpha, beta, 1 - colour, ply + 1, qPly + 1);
         board.unmakeMove(mv);
 
         if (colour == Board::WHITE) {
@@ -273,6 +297,8 @@ static int quiescence(Board& board, int alpha, int beta, int colour) {
 
 static uint64_t ZOBRIST_PIECES[2][6][64];
 static uint64_t ZOBRIST_SIDE;
+static uint64_t ZOBRIST_CASTLING[16];
+static uint64_t ZOBRIST_EP[8];
 static bool g_zobristInitialized = false;
 
 static void initZobrist() {
@@ -292,6 +318,8 @@ static void initZobrist() {
         }
     }
     ZOBRIST_SIDE = rng();
+    for (int i = 0; i < 16; i++) ZOBRIST_CASTLING[i] = rng();
+    for (int i = 0; i < 8; i++)  ZOBRIST_EP[i] = rng();
     g_zobristInitialized = true;
 }
 
@@ -309,16 +337,55 @@ static uint64_t computeZobrist(Board& board, int sideToMove) {
         }
     }
     if (sideToMove == Board::BLACK) key ^= ZOBRIST_SIDE;
+    int castleMask = (board.castlingRights.WhiteKingSide  ? 1 : 0)
+                   | (board.castlingRights.WhiteQueenSide ? 2 : 0)
+                   | (board.castlingRights.BlackKingSide  ? 4 : 0)
+                   | (board.castlingRights.BlackQueenSide ? 8 : 0);
+    key ^= ZOBRIST_CASTLING[castleMask];
+    if (!board.enPassantSquare.empty()) {
+        int epFile = board.enPassantSquare[0] - 'a';
+        if (epFile >= 0 && epFile < 8) key ^= ZOBRIST_EP[epFile];
+    }
     return key;
+}
+
+static bool isRepetition(uint64_t posKey, int ply) {
+    for (int i = 0; i < ply && i < MAX_PLY; i++) {
+        if (g_searchKeys[i] == posKey) return true;
+    }
+    if (!g_gameHistory.empty()) {
+        // Check previously played game positions (exclude current root at back())
+        size_t limit = g_gameHistory.size() > 1 ? g_gameHistory.size() - 1 : 0;
+        for (size_t i = 0; i < limit; i++) {
+            if (g_gameHistory[i] == posKey) return true;
+        }
+    }
+    return false;
+}
+
+void clearGameHistory() {
+    g_gameHistory.clear();
+    TT.clear();
+}
+
+void pushGamePosition(Board& board, int sideToMove) {
+    g_gameHistory.push_back(computeZobrist(board, sideToMove));
 }
 
 static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour, int ply, uint64_t posKey) {
     if (timeUp()) return evaluate(board);
 
+    if (ply < MAX_PLY) g_searchKeys[ply] = posKey;
+
+    if (ply > 0 && isRepetition(posKey, ply)) {
+        // Contempt relative to root engine side: winning engine avoids draws, losing engine accepts draws.
+        return (g_rootColour == Board::WHITE) ? -50 : 50;
+    }
+
     Move32 ttMove{};
     const TTEntry* tte = TT.probe(posKey);
     if (tte && tte->depth >= depth) {
-        int s = tte->score;
+        int s = scoreFromTT(tte->score, ply);
         if (tte->flag == TT_EXACT)               return s;
         if (tte->flag == TT_LOWER && s >= beta)  return s;
         if (tte->flag == TT_UPPER && s <= alpha) return s;
@@ -330,17 +397,25 @@ static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour, i
     if (inCheck && ply < MAX_PLY - 1) depth++;
 
     // ── Leaf / qsearch ────────────────────────────────────────────────────────
-    if (depth <= 0)
-        return quiescence(board, alpha, beta, colour);
+    if (depth <= 0) {
+        if (ply <= 1) {
+            vector<SMove> leafMoves = generateLegalMoves(board, colour, false);
+            if (leafMoves.empty()) {
+                if (inCheck) return (colour == Board::WHITE) ? (-MATE_SCORE + ply) : (MATE_SCORE - ply);
+                return (g_rootColour == Board::WHITE) ? -50 : 50;
+            }
+        }
+        return quiescence(board, alpha, beta, colour, ply, 0);
+    }
 
     vector<SMove> moves = generateLegalMoves(board, colour);
     scoreMoves(board, moves, colour, ply, ttMove);
 
     if (moves.empty()) {
         if (board.isInCheck(colour))
-            return (colour == Board::WHITE) ? -100'000 + ply : 100'000 - ply;
-        // Contempt Factor: assign -50 draw score to active side so winning engine avoids draws!
-        return (colour == Board::WHITE) ? -50 : 50;
+            return (colour == Board::WHITE) ? (-MATE_SCORE + ply) : (MATE_SCORE - ply);
+        // Contempt relative to root engine side so winning engine avoids stalemate!
+        return (g_rootColour == Board::WHITE) ? -50 : 50;
     }
 
     int    origAlpha = alpha;
@@ -386,7 +461,7 @@ static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour, i
         if      (bestScore <= origAlpha) flag = TT_UPPER;
         else if (bestScore >= beta)      flag = TT_LOWER;
         else                             flag = TT_EXACT;
-        TT.store(posKey, bestScore, bestMove, depth, flag);
+        TT.store(posKey, scoreToTT(bestScore, ply), bestMove, depth, flag);
     }
 
     return bestScore;
@@ -395,6 +470,7 @@ static int alphaBeta(Board& board, int depth, int alpha, int beta, int colour, i
 pair<string, string> getBestMove(Board& board, int colour, int depth, int& bestPromotion) {
     clearSearchTables();
     g_searchStart = chrono::steady_clock::now();
+    g_rootColour  = colour;
 
     vector<SMove> rootMoves = generateLegalMoves(board, colour);
     if (rootMoves.empty()) {
@@ -403,6 +479,7 @@ pair<string, string> getBestMove(Board& board, int colour, int depth, int& bestP
     }
 
     uint64_t rootKey = computeZobrist(board, colour);
+    g_searchKeys[0]  = rootKey;
 
     string bestFrom, bestTo;
     bestPromotion = -1;
@@ -455,8 +532,13 @@ pair<string, string> getBestMove(Board& board, int colour, int depth, int& bestP
 
             if (!iterFrom.empty()) {
                 Move32 bm = Move32::make(sqToIdx(iterFrom), sqToIdx(iterTo), iterPromo);
-                TT.store(rootKey, iterBestScore, bm, d, TT_EXACT);
+                TT.store(rootKey, scoreToTT(iterBestScore, 0), bm, d, TT_EXACT);
             }
+
+            // Deliver immediate forced checkmate without wasting further iterations
+            bool foundImmediateMate = (colour == Board::WHITE && iterBestScore >= MATE_SCORE - 1)
+                                   || (colour == Board::BLACK && iterBestScore <= -MATE_SCORE + 1);
+            if (foundImmediateMate) break;
         }
     }
 
