@@ -191,9 +191,19 @@ function AnalysisWorkspace({
   }, [goToStart, goToPrev, goToNext, goToEnd, variation, exitVariation]);
 
   useEffect(() => {
-    if (!moveListRef.current || currentIdx < 0) return;
-    const activeBtn = moveListRef.current.querySelector(`[data-ply="${currentIdx}"]`);
-    activeBtn?.scrollIntoView({ block: "nearest" });
+    const container = moveListRef.current;
+    if (!container || currentIdx < 0) return;
+    const activeBtn = container.querySelector(`[data-ply="${currentIdx}"]`);
+    if (!activeBtn) return;
+
+    // Scroll only inside the Move List box so page/window scroll never jumps down.
+    const btnRect = activeBtn.getBoundingClientRect();
+    const boxRect = container.getBoundingClientRect();
+    if (btnRect.top < boxRect.top) {
+      container.scrollTop -= boxRect.top - btnRect.top + 4;
+    } else if (btnRect.bottom > boxRect.bottom) {
+      container.scrollTop += btnRect.bottom - boxRect.bottom + 4;
+    }
   }, [currentIdx]);
 
   const handleCopyPgn = () => {
