@@ -1,14 +1,14 @@
 const PIECE_IMG = {
-  wp: "wpawn",
-  wn: "wknight",
-  wb: "wbishop",
-  wr: "wrook",
-  wq: "wqueen",
-  bp: "bpawn",
-  bn: "bknight",
-  bb: "bbishop",
-  br: "brook",
-  bq: "bqueen",
+  wp: "wps",
+  wn: "wkns",
+  wb: "wbs",
+  wr: "wrs",
+  wq: "wqs",
+  bp: "bps",
+  bn: "bkns",
+  bb: "bbs",
+  br: "brs",
+  bq: "bqs",
 };
 
 export default function CapturedPieces({ pieces = [], capturedColor = "black", advantage = 0 }) {
@@ -28,7 +28,7 @@ export default function CapturedPieces({ pieces = [], capturedColor = "black", a
             return (
               <img
                 key={`${p}-${idx}`}
-                src={`/${file}.png`}
+                src={`/pieces/${file}.webp`}
                 alt={`${capturedColor} ${p}`}
                 className="w-4 h-4 object-contain drop-shadow-sm select-none"
                 draggable={false}

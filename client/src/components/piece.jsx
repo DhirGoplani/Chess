@@ -1,17 +1,23 @@
 const PIECE_FILES = {
-  wK: "wking",
-  wQ: "wqueen",
-  wR: "wrook",
-  wB: "wbishop",
-  wN: "wknight",
-  wP: "wpawn",
-  bK: "bking",
-  bQ: "bqueen",
-  bR: "brook",
-  bB: "bbishop",
-  bN: "bknight",
-  bP: "bpawn",
+  wK: "wks",
+  wQ: "wqs",
+  wR: "wrs",
+  wB: "wbs",
+  wN: "wkns",
+  wP: "wps",
+  bK: "bks",
+  bQ: "bqs",
+  bR: "brs",
+  bB: "bbs",
+  bN: "bkns",
+  bP: "bps",
 };
+
+if (typeof window !== "undefined") {
+  Object.values(PIECE_FILES).forEach((f) => {
+    new Image().src = `/pieces/${f}.webp`;
+  });
+}
 
 export default function Piece({
   type,
@@ -34,7 +40,9 @@ export default function Piece({
 
   return (
     <img
-      src={`/${file}.png`}
+      src={`/pieces/${file}.webp`}
+      width={160}
+      height={160}
       alt={`${color} ${type}`}
       draggable={false}
       style={animStyle}
