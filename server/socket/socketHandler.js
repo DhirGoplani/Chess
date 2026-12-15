@@ -213,11 +213,12 @@ const socketHandler = (io) => {
 
     // ── Challenge a friend
     socket.on("challengeFriend", ({ friendId, format, timeControl }) => {
+      const targetId = Number(friendId);
       if (!["bullet", "blitz", "rapid"].includes(format) || !VALID_TIME_CONTROLS.has(timeControl)) {
         socket.emit("challengeFailed", { message: "Invalid format or time control" });
         return;
       }
-      if (!friendId || friendId === socket.user.id) {
+      if (!Number.isFinite(targetId) || targetId === Number(socket.user.id)) {
         socket.emit("challengeFailed", { message: "Invalid friend target" });
         return;
       }
@@ -225,13 +226,14 @@ const socketHandler = (io) => {
         socket.emit("challengeFailed", { message: "Finish your current game before challenging" });
         return;
       }
-      if (GameManager.getGameByUser(friendId)) {
+      if (GameManager.getGameByUser(targetId)) {
         socket.emit("challengeFailed", { message: "Friend is currently in another game" });
         return;
       }
 
-      const friendSocketId = onlineUsers.getSocketId(friendId);
-      if (!friendSocketId) {
+      const friendSocketIds = onlineUsers.getLiveSocketIds(targetId, io);
+      if (friendSocketIds.length === 0) {
+        io.emit("friendStatusChanged", { userId: targetId, isOnline: false });
         socket.emit("challengeFailed", { message: "Friend is not online" });
         return;
       }
@@ -239,31 +241,32 @@ const socketHandler = (io) => {
       const challengeId = uuidv4();
       pendingChallenges.set(challengeId, {
         challengerSocketId: socket.id,
-        challengerId: socket.user.id,
+        challengerId: Number(socket.user.id),
         challengerUsername: socket.user.username,
-        targetId: friendId,
+        targetId,
         format,
         timeControl,
         createdAt: Date.now(),
       });
 
-      io.to(friendSocketId).emit("challengeReceived", {
-        challengeId,
-        from: { id: socket.user.id, username: socket.user.username },
-        format,
-        timeControl,
-      });
+      for (const sid of friendSocketIds) {
+        io.to(sid).emit("challengeReceived", {
+          challengeId,
+          from: { id: Number(socket.user.id), username: socket.user.username },
+          format,
+          timeControl,
+        });
+      }
 
-      socket.emit("challengeSent", { challengeId, targetId: friendId });
+      socket.emit("challengeSent", { challengeId, targetId });
     });
 
     // ── Cancel outgoing challenge
     socket.on("cancelChallenge", ({ challengeId }) => {
       const ch = pendingChallenges.get(challengeId);
-      if (ch && ch.challengerId === socket.user.id) {
-        const targetSocketId = onlineUsers.getSocketId(ch.targetId);
-        if (targetSocketId) {
-          io.to(targetSocketId).emit("challengeCancelled", { challengeId });
+      if (ch && ch.challengerId === Number(socket.user.id)) {
+        for (const sid of onlineUsers.getLiveSocketIds(ch.targetId, io)) {
+          io.to(sid).emit("challengeCancelled", { challengeId });
         }
         pendingChallenges.delete(challengeId);
       }

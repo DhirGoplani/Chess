@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import Logo from "./Logo";
 import SettingsModal from "./SettingsModal";
 import { IconUsers, IconHistory, IconUser, IconLogOut, IconSettings, IconMenu, IconX, IconCpu, IconZap } from "./Icons";
-import { disconnectSocket } from "../socket/socket";
+import { connectSocket, disconnectSocket } from "../socket/socket";
 import { showToast } from "../utils/toast";
 
 export default function Navbar({ user: propUser }) {
@@ -11,6 +11,12 @@ export default function Navbar({ user: propUser }) {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+
+  useEffect(() => {
+    if (localStorage.getItem("token")) {
+      connectSocket();
+    }
+  }, [location.pathname]);
 
   const user = propUser || JSON.parse(localStorage.getItem("user") || "{}");
 

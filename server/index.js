@@ -49,6 +49,8 @@ app.use(express.json());
 app.use(cookieParser());
 
 const io = new Server(server, {
+  pingInterval: 10000,
+  pingTimeout: 8000,
   cors: {
     origin: corsOriginDelegate,
     methods: ["GET", "POST", "OPTIONS"],

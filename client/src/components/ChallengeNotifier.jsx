@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useLocation } from "react-router-dom";
 import { connectSocket } from "../socket/socket";
 import { showToast } from "../utils/toast";
 import Modal from "./Modal";
@@ -7,6 +7,7 @@ import { IconSwords, IconCheck, IconX } from "./Icons";
 
 export default function ChallengeNotifier() {
   const navigate = useNavigate();
+  const location = useLocation();
   const [incomingChallenge, setIncomingChallenge] = useState(null);
   const [outgoingChallenge, setOutgoingChallenge] = useState(null);
 
@@ -31,6 +32,7 @@ export default function ChallengeNotifier() {
 
     const handleChallengeSent = ({ challengeId, targetId }) => {
       setOutgoingChallenge({ challengeId, targetId });
+      showToast("Challenge sent!", "game");
     };
 
     const handleChallengeDeclined = ({ by }) => {
@@ -85,7 +87,7 @@ export default function ChallengeNotifier() {
       socket.off("challengeFailed", handleChallengeFailed);
       socket.off("gameStart", handleGameStart);
     };
-  }, [navigate]);
+  }, [navigate, location.pathname]);
 
   const handleRespond = (accept) => {
     if (!incomingChallenge) return;

@@ -3,6 +3,26 @@ import { getApiUrl } from "../utils/apiUrl";
 
 let socket = null;
 let currentToken = null;
+let lifecycleBound = false;
+
+function bindLifecycleReconnect() {
+  if (lifecycleBound || typeof window === "undefined") return;
+  lifecycleBound = true;
+
+  const tryReconnect = () => {
+    const token = localStorage.getItem("token");
+    if (!token || !socket) return;
+    socket.auth = { token };
+    if (!socket.connected) {
+      socket.connect();
+    }
+  };
+
+  window.addEventListener("online", tryReconnect);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) tryReconnect();
+  });
+}
 
 export const getSocket = () => {
   const token = localStorage.getItem("token");
@@ -21,9 +41,12 @@ export const getSocket = () => {
     auth: { token },
     autoConnect: false,
     reconnection: true,
-    reconnectionAttempts: 10,
+    reconnectionAttempts: Infinity,
     reconnectionDelay: 800,
+    reconnectionDelayMax: 5000,
   });
+
+  bindLifecycleReconnect();
 
   return socket;
 };

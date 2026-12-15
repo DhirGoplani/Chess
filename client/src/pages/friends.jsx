@@ -71,16 +71,35 @@ export default function Friends() {
     if (!socket) return;
 
     const onStatusChange = ({ userId, isOnline }) => {
+      const targetId = Number(userId);
       setFriendsData((prev) => ({
         ...prev,
         friends: prev.friends.map((f) =>
-          f.id === userId ? { ...f, isOnline } : f
+          Number(f.id) === targetId ? { ...f, isOnline } : f
         ),
       }));
     };
 
+    const onConnect = () => fetchFriends(true);
+    const onChallengeFailed = () => fetchFriends(true);
+    const onVisibility = () => {
+      if (!document.hidden) {
+        connectSocket();
+        fetchFriends(true);
+      }
+    };
+
     socket.on("friendStatusChanged", onStatusChange);
-    return () => socket.off("friendStatusChanged", onStatusChange);
+    socket.on("connect", onConnect);
+    socket.on("challengeFailed", onChallengeFailed);
+    document.addEventListener("visibilitychange", onVisibility);
+
+    return () => {
+      socket.off("friendStatusChanged", onStatusChange);
+      socket.off("connect", onConnect);
+      socket.off("challengeFailed", onChallengeFailed);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
   }, [token, navigate, fetchFriends]);
 
   const performSearch = useCallback(
@@ -180,9 +199,13 @@ export default function Friends() {
 
   const handleSendChallenge = ({ friendId, format, timeControl }) => {
     const socket = connectSocket();
-    socket?.emit("challengeFriend", { friendId, format, timeControl });
+    if (!socket) return;
+    if (!socket.connected) {
+      showToast("Connecting to server… please retry in a moment.", "info");
+      return;
+    }
+    socket.emit("challengeFriend", { friendId: Number(friendId), format, timeControl });
     setChallengingFriend(null);
-    showToast("Challenge sent!", "game");
   };
 
   const pendingCount = friendsData.incoming.length;
