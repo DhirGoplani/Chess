@@ -3,7 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getApiUrl } from "../utils/apiUrl";
 import { connectSocket } from "../socket/socket";
 import Logo from "../components/Logo";
-import GoogleButton from "../components/GoogleButton";
+import GoogleButton from "../components/googlebutton";
 import { IconEye, IconEyeOff, IconAlert } from "../components/Icons";
 
 export default function Login() {
