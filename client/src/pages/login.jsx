@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getApiUrl } from "../utils/apiUrl";
 import { connectSocket } from "../socket/socket";
 import Logo from "../components/Logo";
+import GoogleButton from "../components/GoogleButton";
 import { IconEye, IconEyeOff, IconAlert } from "../components/Icons";
 
 export default function Login() {
@@ -148,6 +149,8 @@ export default function Login() {
             {loading ? "Signing in…" : "Sign In"}
           </button>
         </form>
+
+        <GoogleButton text="signin_with" onError={setError} />
 
         <div className="mt-6 pt-5 border-t border-[#F3EBDD]/12 text-center">
           <p className="text-xs text-[#B8AD9D]">

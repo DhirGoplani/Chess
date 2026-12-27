@@ -22,6 +22,10 @@ export const changePassword = async (req, res) => {
       return res.status(404).json({ message: "User not found" });
     }
 
+    if (!user[0].password) {
+      return res.status(400).json({ message: "This account uses Google sign-in. Use Forgot password to set a password." });
+    }
+
     const valid = await bcrypt.compare(oldPassword, user[0].password);
     if (!valid) {
       return res.status(400).json({ message: "Old password is incorrect" });
