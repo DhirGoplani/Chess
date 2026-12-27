@@ -5,7 +5,8 @@ export const getMe = async (req, res) => {
     const userId = req.user.id;
     const rows = await sql`
       SELECT id, name, username, email,
-             bullet_rating, blitz_rating, rapid_rating, created_at
+             bullet_rating, blitz_rating, rapid_rating, created_at,
+             password IS NOT NULL AS has_password
       FROM users
       WHERE id = ${userId}
     `;

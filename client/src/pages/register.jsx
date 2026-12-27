@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { getApiUrl } from "../utils/apiUrl";
 import { connectSocket } from "../socket/socket";
 import Logo from "../components/Logo";
+import GoogleButton from "../components/GoogleButton";
 import { IconEye, IconEyeOff, IconAlert, IconCheck } from "../components/Icons";
 
 function getPasswordStrength(password) {
@@ -164,14 +165,15 @@ export default function Register() {
             <input
               id="email"
               name="email"
-              type="email"
+              type="text"
+              inputMode="email"
               autoComplete="email"
               autoCorrect="off"
               autoCapitalize="none"
               spellCheck={false}
               value={email}
               onChange={(e) => {
-                setEmail(e.target.value);
+                setEmail(e.target.value.toLowerCase());
                 if (error) setError("");
               }}
               placeholder="player@example.com"
@@ -258,6 +260,8 @@ export default function Register() {
             {loading ? "Creating account…" : "Create Account"}
           </button>
         </form>
+
+        <GoogleButton text="signup_with" onError={setError} />
 
         <div className="mt-6 pt-5 border-t border-[#F3EBDD]/12 text-center">
           <p className="text-xs text-[#B8AD9D]">

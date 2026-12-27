@@ -1,5 +1,5 @@
 import { useEffect, useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import Navbar from "../components/Navbar";
 import { getApiUrl } from "../utils/apiUrl";
 import { showToast } from "../utils/toast";
@@ -368,6 +368,17 @@ export default function Profile() {
                 <h2 className="font-heading text-sm font-bold text-[#F3EBDD]">Account Security</h2>
               </div>
 
+              {user?.has_password === false && (
+                <p className="text-xs text-[#B8AD9D] leading-relaxed">
+                  You sign in with Google, so this account has no password.{" "}
+                  <Link to="/forgot-password" className="font-semibold text-[#C5A46D] hover:text-[#F3EBDD]">
+                    Set one by email
+                  </Link>{" "}
+                  if you also want to sign in without Google.
+                </p>
+              )}
+
+              {user?.has_password && (
               <form onSubmit={handleChangePassword} className="space-y-3" noValidate>
                 <div>
                   <label htmlFor="oldPw" className="block text-[11px] font-semibold text-[#B8AD9D] mb-1">
@@ -421,6 +432,7 @@ export default function Profile() {
                   {pwLoading ? "Updating…" : "Update Password"}
                 </button>
               </form>
+              )}
             </div>
           </div>
         </div>

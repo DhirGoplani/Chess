@@ -35,7 +35,8 @@ export const login = async (req, res) => {
     }
     if (user.length === 0) return res.status(401).json({ message: "Invalid email/username or password" });
     const existingUser = user[0];
-    const isMatch = await bcrypt.compare(password, existingUser.password);
+    // Google-only accounts have no password, and bcrypt throws on null
+    const isMatch = existingUser.password && (await bcrypt.compare(password, existingUser.password));
     if (!isMatch) {
       return res.status(401).json({ message: "Invalid email or password" });
     }
